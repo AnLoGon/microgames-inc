@@ -7,25 +7,14 @@
   const MI = window.MI;
   const N = 16;
 
-  /* Paleta global: 0 = transparente */
-  const PALETTE = [
+  /* Paleta global: 0 = transparente. Los objetos guardan su propia copia. */
+  const PALETTE = (MI.DEFAULT_PALETTE || [
     null,
-    '#10131f', // 1 tinta
-    '#ffffff', // 2 blanco
-    '#c3cbe0', // 3 gris claro
-    '#6b7594', // 4 gris
-    '#ff4d5e', // 5 rojo
-    '#ff8a3d', // 6 naranja
-    '#ffd23f', // 7 amarillo
-    '#8bd450', // 8 lima
-    '#3fbf6b', // 9 verde
-    '#4fd1ff', // a cian
-    '#3aa7ff', // b azul
-    '#a45cff', // c morado
-    '#ff86c8', // d rosa
-    '#8a5a2b', // e marrón
-    '#4a2a12'  // f marrón oscuro
-  ];
+    '#10131f', '#ffffff', '#c3cbe0', '#6b7594',
+    '#ff4d5e', '#ff8a3d', '#ffd23f', '#8bd450',
+    '#3fbf6b', '#4fd1ff', '#3aa7ff', '#a45cff',
+    '#ff86c8', '#8a5a2b', '#4a2a12'
+  ]).slice();
   const PALETTE_NAMES = [
     'Transparente', 'Tinta', 'Blanco', 'Gris claro', 'Gris', 'Rojo', 'Naranja',
     'Amarillo', 'Lima', 'Verde', 'Cian', 'Azul', 'Morado', 'Rosa', 'Marrón', 'Marrón oscuro'
@@ -427,16 +416,33 @@
     return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
   }
   const paletteRgb = PALETTE.map(c => c ? hexToRgb(c) : null);
+  const customPaletteRgb = new Map();
 
-  function canvasFor(data) {
-    if (canvasCache.has(data)) return canvasCache.get(data);
+  function paletteKey(palette) {
+    return palette ? palette.join(',') : '';
+  }
+
+  function rgbForPalette(palette) {
+    if (!palette) return paletteRgb;
+    const key = paletteKey(palette);
+    if (customPaletteRgb.has(key)) return customPaletteRgb.get(key);
+    const rgb = palette.map(c => (typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c)) ? hexToRgb(c) : null);
+    customPaletteRgb.set(key, rgb);
+    if (customPaletteRgb.size > 120) customPaletteRgb.delete(customPaletteRgb.keys().next().value);
+    return rgb;
+  }
+
+  function canvasFor(data, palette) {
+    const key = data + '|' + paletteKey(palette);
+    if (canvasCache.has(key)) return canvasCache.get(key);
     const c = document.createElement('canvas');
     c.width = N; c.height = N;
     const ctx = c.getContext('2d');
     const img = ctx.createImageData(N, N);
+    const rgbList = rgbForPalette(palette);
     for (let i = 0; i < 256; i++) {
       const idx = parseInt(data[i] || '0', 16);
-      const rgb = paletteRgb[idx];
+      const rgb = rgbList[idx];
       if (!rgb) continue;
       img.data[i * 4] = rgb[0];
       img.data[i * 4 + 1] = rgb[1];
@@ -444,14 +450,15 @@
       img.data[i * 4 + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
-    canvasCache.set(data, c);
+    canvasCache.set(key, c);
+    if (canvasCache.size > 500) canvasCache.delete(canvasCache.keys().next().value);
     return c;
   }
 
-  function drawSprite(ctx, data, x, y, w, h) {
+  function drawSprite(ctx, data, x, y, w, h, palette) {
     if (!data || data.length !== 256) return;
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(canvasFor(data), Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    ctx.drawImage(canvasFor(data, palette), Math.round(x), Math.round(y), Math.round(w), Math.round(h));
   }
 
   /* ----------------------------- fondos de pantalla ----------------------------- */
@@ -462,13 +469,74 @@
     return x - Math.floor(x);
   }
 
+  /* ----------------------------- imágenes de fondo ----------------------------- */
+  const bgImageCache = new Map();
+
+  function bgImageHash(str) {
+    let h = 5381;
+    for (let i = 0; i < str.length; i++) h = ((h << 5) + h) ^ str.charCodeAt(i);
+    return (h >>> 0).toString(36);
+  }
+
+  function bgImageRecord(src) {
+    if (!src) return null;
+    let rec = bgImageCache.get(src);
+    if (!rec) {
+      rec = { img: new Image(), loaded: false, failed: false, waiters: [] };
+      rec.img.onload = () => {
+        rec.loaded = true;
+        bgCache.clear();
+        const waiters = rec.waiters.splice(0);
+        waiters.forEach(fn => { try { fn(); } catch (e) { /* noop */ } });
+      };
+      rec.img.onerror = () => {
+        rec.failed = true;
+        rec.waiters.length = 0;
+      };
+      rec.img.src = src;
+      bgImageCache.set(src, rec);
+    }
+    return rec;
+  }
+
+  // Devuelve true si la imagen ya está lista. Si no, registra la llamada para
+  // que se repita el dibujo cuando termine de cargar (miniaturas, editor, etc.).
+  function whenBackgroundReady(bg, cb) {
+    if (!bg || !bg.image) return false;
+    const rec = bgImageRecord(bg.image);
+    if (!rec) return false;
+    if (rec.loaded) return true;
+    if (!rec.failed && rec.waiters.indexOf(cb) < 0) rec.waiters.push(cb);
+    return false;
+  }
+
   function paintBackground(ctx, bg, W, H) {
     const color = bg.color || '#101a36';
     const accent = bg.accent || '#4fd1ff';
     const k = W / 1280;
-    ctx.fillStyle = color;
-    ctx.fillRect(0, 0, W, H);
+    let imageDrawn = false;
+
+    if (bg.image) {
+      const rec = bgImageRecord(bg.image);
+      if (rec && rec.loaded) {
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        // La imagen se estira para ocupar todo el escenario, aunque no sea 16:9.
+        ctx.drawImage(rec.img, 0, 0, W, H);
+        ctx.restore();
+        imageDrawn = true;
+      }
+    }
+
+    if (!imageDrawn) {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, W, H);
+    }
     ctx.save();
+    if (imageDrawn) {
+      ctx.restore();
+      return;
+    }
 
     if (bg.pattern === 'sunset') {
       const grad = ctx.createLinearGradient(0, 0, 0, H);
@@ -602,7 +670,8 @@
   }
 
   function backgroundCanvas(bg, W, H) {
-    const key = [W, H, bg.color, bg.pattern, bg.accent].join('|');
+    const imageKey = bg.image ? (bgImageHash(bg.image) + ':' + bg.image.length) : '';
+    const key = [W, H, bg.color, bg.pattern, bg.accent, imageKey].join('|');
     if (bgCache.has(key)) return bgCache.get(key);
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(W));
@@ -616,6 +685,7 @@
   /* ----------------------------- API ----------------------------- */
   MI.sprites = {
     N, PALETTE, PALETTE_NAMES, DISPLAY_NAMES,
+    defaultPalette() { return MI.normalizePalette(); },
     keys() { return Object.keys(BUILDERS); },
     preset(key) { return presetData(key); },
     empty() { return '0'.repeat(256); },
@@ -623,6 +693,7 @@
     data: presetData,
     canvasFor,
     draw: drawSprite,
+    whenBackgroundReady,
     variant(key, dx, dy) {
       const g = makeGrid();
       const src = presetData(key);
@@ -664,17 +735,18 @@
         placement: opts.placement === 'zone' ? 'zone' : 'point',
         zone: opts.zone || { x: 320, y: 160, w: 640, h: 400 },
         visible: opts.visible !== false,
+        palette: MI.normalizePalette(opts.palette),
         animations,
         anims: animations[0].frames.slice(),
         fps: MI.animFps(animations[0].speed)
       };
     },
-    thumb(canvas, data) {
+    thumb(canvas, data, palette) {
       const ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       ctx.imageSmoothingEnabled = false;
       const s = Math.min(canvas.width, canvas.height);
-      ctx.drawImage(canvasFor(data), 0, 0, s, s);
+      ctx.drawImage(canvasFor(data, palette), 0, 0, s, s);
     },
     renderGameThumb(canvas, game) {
       const ctx = canvas.getContext('2d');
@@ -684,7 +756,9 @@
       ctx.clearRect(0, 0, W, H);
       ctx.save();
       ctx.scale(sx, sy);
-      MI.sprites.background(ctx, (game && game.bg) || { color: '#101a36', pattern: 'grid', accent: '#4fd1ff' }, MI.W, MI.H);
+      const bg = (game && game.bg) || { color: '#101a36', pattern: 'grid', accent: '#4fd1ff' };
+      MI.sprites.background(ctx, bg, MI.W, MI.H);
+      if (bg.image) whenBackgroundReady(bg, () => MI.sprites.renderGameThumb(canvas, game));
       if (game && Array.isArray(game.texts)) {
         game.texts.forEach(t => {
           if (!t || !t.text) return;
@@ -703,7 +777,7 @@
         game.objects.forEach(o => {
           if (o.visible === false) return;
           const anim = MI.objectAnimations(o)[0];
-          drawSprite(ctx, anim && anim.frames[0], o.x, o.y, o.w, o.h);
+          drawSprite(ctx, anim && anim.frames[0], o.x, o.y, o.w, o.h, o.palette);
         });
       }
       ctx.restore();

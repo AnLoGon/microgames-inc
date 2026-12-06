@@ -452,7 +452,7 @@
       const frame = frameFor(o);
       ctx.save();
       if (!o.visible) ctx.globalAlpha = 0.32;
-      MI.sprites.draw(ctx, animFrameData(o, animIndex, frame), o.x, o.y, o.w, o.h);
+      MI.sprites.draw(ctx, animFrameData(o, animIndex, frame), o.x, o.y, o.w, o.h, o.palette);
       if (!o.visible) {
         ctx.globalAlpha = 0.8;
         ctx.strokeStyle = '#7b86a8';
@@ -521,6 +521,9 @@
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, MI.W, MI.H);
     MI.sprites.background(ctx, state.game.bg, MI.W, MI.H);
+    if (state.game.bg && state.game.bg.image) {
+      MI.sprites.whenBackgroundReady(state.game.bg, drawStage);
+    }
     drawGrid(ctx);
     drawZones(ctx);
     drawTexts(ctx);
@@ -550,7 +553,7 @@
     const frame = frameFor(obj);
     const animIndex = animIndexFor(obj);
     const s = Math.min(size - 12, size - 12);
-    MI.sprites.draw(ctx, animFrameData(obj, animIndex, frame), (size - s) / 2, (size - s) / 2, s, s);
+    MI.sprites.draw(ctx, animFrameData(obj, animIndex, frame), (size - s) / 2, (size - s) / 2, s, s, obj.palette);
   }
 
   /* ----------------------------- puntero ----------------------------- */
@@ -804,7 +807,7 @@
         onclick: () => { MI.audio.sfx('select'); selectObject(o.id); }
       });
       const c = el('canvas', { width: 16, height: 16 });
-      MI.sprites.thumb(c, animFrameData(o, 0, 0));
+      MI.sprites.thumb(c, animFrameData(o, 0, 0), o.palette);
       btn.appendChild(c);
       btn.appendChild(el('span', { class: 'obj-name', text: o.name }));
       btn.appendChild(el('span', { class: 'switch-led' }));
@@ -1162,7 +1165,7 @@
     const top = el('div', { class: 'obj-preview-row' });
     const prev = el('div', { class: 'obj-preview-big' });
     const pc = el('canvas', { width: 64, height: 64 });
-    MI.sprites.thumb(pc, animFrameData(obj, state.animIndex, 0));
+    MI.sprites.thumb(pc, animFrameData(obj, state.animIndex, 0), obj.palette);
     prev.appendChild(pc);
     const meta = el('div', { style: { flex: '1', minWidth: '0' } });
     meta.appendChild(el('div', { class: 'micro-label', text: 'Nombre' }));
@@ -1453,7 +1456,7 @@
     for (let i = 0; i < 4; i++) {
       const cell = el('button', { class: 'frame-cell' + (i === state.animFrame ? ' active' : ''), title: 'Editar celda ' + (i + 1), type: 'button' });
       const c = el('canvas', { width: 16, height: 16 });
-      MI.sprites.thumb(c, frames[i]);
+      MI.sprites.thumb(c, frames[i], obj.palette);
       cell.appendChild(c);
       cell.appendChild(el('span', { class: 'frame-num', text: String(i + 1) }));
       cell.appendChild(el('span', { class: 'frame-edit', text: '✎' }));
@@ -1495,7 +1498,7 @@
     MI.sprites.keys().forEach(key => {
       const b = el('button', { type: 'button', title: MI.sprites.DISPLAY_NAMES[key] || key });
       const c = el('canvas', { width: 16, height: 16 });
-      MI.sprites.thumb(c, MI.sprites.preset(key));
+      MI.sprites.thumb(c, MI.sprites.preset(key), obj.palette);
       b.appendChild(c);
       b.addEventListener('click', () => {
         frames[state.animFrame] = MI.sprites.preset(key);
@@ -1647,17 +1650,46 @@
     section(body, 'Fondo del escenario');
     const bgPrev = el('canvas', { width: 320, height: 180, class: 'bg-preview-mini' });
     MI.sprites.background(bgPrev.getContext('2d'), state.game.bg, 320, 180);
+    if (state.game.bg && state.game.bg.image) {
+      MI.sprites.whenBackgroundReady(state.game.bg, () => {
+        if (document.body.contains(bgPrev)) {
+          MI.sprites.background(bgPrev.getContext('2d'), state.game.bg, 320, 180);
+        }
+      });
+    }
     addField(body, 'Vista previa', bgPrev);
     body.appendChild(el('div', { class: 'btn-row' }, [
-      smallBtn('🖼️ Editor de fondos', openBackgroundEditor, 'btn-cyan')
+      smallBtn('🖼️ Editor de fondos', openBackgroundEditor, 'btn-cyan'),
+      smallBtn('📥 Importar imagen', () => {
+        pickBackgroundImage(state.game.bg, () => { drawStage(); commit(); renderAll(); });
+      }, 'btn-paper')
     ]));
+    if (state.game.bg && state.game.bg.image) {
+      body.appendChild(el('div', { class: 'btn-row' }, [
+        smallBtn('🗑 Quitar imagen de fondo', () => {
+          state.game.bg.image = null;
+          drawStage();
+          commit();
+          renderAll();
+          MI.toast('Imagen de fondo quitada', 'ok');
+        }, 'btn-danger')
+      ]));
+    }
+    body.appendChild(el('p', {
+      class: 'field-note',
+      text: state.game.bg && state.game.bg.image
+        ? 'Hay una imagen de fondo activa: se estira para ocupar todo el escenario 1280×720. Quítala para volver a usar el color y el patrón.'
+        : 'También puedes importar una imagen JPG o PNG desde el dispositivo.'
+    }));
     addField(body, 'Color base', el('input', {
       type: 'color', class: 'input', value: state.game.bg.color,
       oninput: (e) => { state.game.bg.color = e.target.value; drawStage(); },
       onchange: () => { commit(); renderAll(); }
     }));
     addField(body, 'Patrón', mkSelect(MI.patterns.map(p => ({ value: p, label: MI.PATTERN_LABELS[p] || p })), state.game.bg.pattern, (v) => {
-      state.game.bg.pattern = v; commit(); renderAll();
+      state.game.bg.pattern = v;
+      if (state.game.bg.image) state.game.bg.image = null;
+      commit(); renderAll();
     }));
     addField(body, 'Color de acento', el('input', {
       type: 'color', class: 'input', value: state.game.bg.accent,
@@ -1869,6 +1901,53 @@
   E.openTextEditor = openTextEditor;
 
   /* ----------------------------- editor de fondos ----------------------------- */
+  function pickBackgroundImage(bg, onDone) {
+    const input = el('input', {
+      type: 'file', accept: 'image/png,image/jpeg',
+      style: { display: 'none' }
+    });
+    const cleanup = () => {
+      if (input.parentNode) input.parentNode.removeChild(input);
+    };
+    input.addEventListener('change', () => {
+      const file = input.files && input.files[0];
+      if (!file) { cleanup(); return; }
+      if (!/^image\/(png|jpeg)$/i.test(file.type || '')) {
+        MI.toast('Elige una imagen JPG o PNG', 'err');
+        cleanup();
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const img = new Image();
+        img.onload = () => {
+          const c = document.createElement('canvas');
+          c.width = MI.W;
+          c.height = MI.H;
+          const cx = c.getContext('2d');
+          // Rellenamos con el color base para que los PNG transparentes no
+          // queden con zonas negras al exportar la imagen.
+          cx.fillStyle = bg.color || '#101a36';
+          cx.fillRect(0, 0, MI.W, MI.H);
+          cx.imageSmoothingEnabled = true;
+          // Estiramos la imagen para ocupar todo el escenario 1280×720.
+          cx.drawImage(img, 0, 0, MI.W, MI.H);
+          try { bg.image = c.toDataURL('image/jpeg', 0.85); }
+          catch (e) { bg.image = c.toDataURL('image/png'); }
+          MI.toast('Imagen de fondo importada', 'ok');
+          if (onDone) onDone();
+          cleanup();
+        };
+        img.onerror = () => { MI.toast('No se pudo leer la imagen', 'err'); cleanup(); };
+        img.src = reader.result;
+      };
+      reader.onerror = () => { MI.toast('No se pudo leer el archivo', 'err'); cleanup(); };
+      reader.readAsDataURL(file);
+    });
+    document.body.appendChild(input);
+    input.click();
+  }
+
   function openBackgroundEditor() {
     const bg = state.game.bg;
     const preview = el('canvas', { width: 512, height: 288, class: 'bg-preview-big' });
@@ -1877,6 +1956,7 @@
     const thumbs = [];
     function paint() {
       MI.sprites.background(pctx, bg, 512, 288);
+      if (bg.image) MI.sprites.whenBackgroundReady(bg, paint);
       thumbs.forEach(t => {
         MI.sprites.background(t.ctx, { color: bg.color, pattern: t.pattern, accent: bg.accent }, 160, 90);
       });
@@ -1885,6 +1965,30 @@
     const body = el('div', { class: 'bg-editor' });
     const stageBox = el('div', { class: 'bg-preview-wrap' }, preview);
     body.appendChild(stageBox);
+
+    const imageRow = el('div', { class: 'btn-row' });
+    const imageStatus = el('p', { class: 'field-note', style: { margin: 0 } });
+    const importImageBtn = smallBtn('📥 Importar imagen JPG/PNG', () => {
+      pickBackgroundImage(bg, () => { paint(); drawStage(); commit(); refreshImageUI(); });
+    }, 'btn-cyan');
+    const removeImageBtn = smallBtn('🗑 Quitar imagen', () => {
+      bg.image = null;
+      paint();
+      drawStage();
+      commit();
+      refreshImageUI();
+    }, 'btn-danger');
+    imageRow.append(importImageBtn, removeImageBtn);
+    body.appendChild(el('div', { class: 'micro-label', text: 'Imagen de fondo' }));
+    body.appendChild(imageRow);
+    body.appendChild(imageStatus);
+    function refreshImageUI() {
+      removeImageBtn.disabled = !bg.image;
+      imageStatus.textContent = bg.image
+        ? 'La imagen se muestra estirada para ocupar todo el escenario 1280×720.'
+        : 'Importa una imagen JPG o PNG desde tu dispositivo. Si no es 16:9 se estirará para ocupar todo el escenario 1280×720.';
+    }
+    refreshImageUI();
 
     const grid = el('div', { class: 'bg-pattern-grid' });
     MI.patterns.forEach(p => {
@@ -1895,6 +1999,7 @@
       thumbs.push({ ctx: c.getContext('2d'), pattern: p });
       b.addEventListener('click', () => {
         bg.pattern = p;
+        if (bg.image) { bg.image = null; refreshImageUI(); }
         MI.$$('.bg-pattern', grid).forEach(x => x.classList.toggle('active', x === b));
         paint();
         drawStage();
@@ -1978,7 +2083,7 @@
         const tile = el('div', { class: 'user-object-tile' });
         const b = el('button', { class: 'sprite-btn', type: 'button', title: 'Añadir «' + u.name + '»' });
         const c = el('canvas', { width: 32, height: 32, style: { width: '44px', height: '44px' } });
-        MI.sprites.thumb(c, (u.animations[0] && u.animations[0].frames[0]) || MI.sprites.empty());
+        MI.sprites.thumb(c, (u.animations[0] && u.animations[0].frames[0]) || MI.sprites.empty(), u.palette);
         b.appendChild(c);
         b.appendChild(el('span', { style: { display: 'block', fontSize: '8px', fontWeight: '800', marginTop: '2px' }, text: u.name }));
         b.addEventListener('click', () => {
@@ -2062,6 +2167,7 @@
     if (!template) return null;
     const obj = MI.sprites.makeObject(uniqueObjectName(template.name || 'Mi objeto'), 'slime', {
       w: 96, h: 96,
+      palette: template.palette,
       animations: U.deepClone(template.animations)
     });
     placeNewObject(obj);

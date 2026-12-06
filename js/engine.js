@@ -122,6 +122,9 @@
       this.checkGoal();
 
       if (this.duration > 0 && this.t >= this.duration) {
+        // Si el efecto «Congelar» sigue activo al agotarse el tiempo, la
+        // partida termina en derrota aunque el objetivo fuese sobrevivir.
+        if (this.effects.freeze > 0 && !this.won) this.lose();
         this.finish();
       }
       this.taps.length = 0;
@@ -741,7 +744,7 @@
         const anim = animations[o.anim] || animations[0];
         const data = (anim && anim.frames[o.frame]) || (anim && anim.frames[0]);
         if (o.flashSwitch > 0) o.flashSwitch = Math.max(0, o.flashSwitch - 16);
-        MI.sprites.draw(ctx, data, o.x, o.y, o.w, o.h);
+        MI.sprites.draw(ctx, data, o.x, o.y, o.w, o.h, o.def.palette);
       }
       // Textos creados por la acción «Añadir texto» (encima de los objetos).
       for (const t of this.dynamicTexts) {

@@ -791,6 +791,9 @@ code { font-family: var(--font-mono); background: rgba(27,35,64,.08); padding: 1
   background-size: 8px 8px; background-position: 0 0, 0 4px, 4px -4px, -4px 0;
   background-color: #fff;
 }
+.palette-transparent { display: flex; align-items: center; gap: 8px; }
+.palette-transparent button.transparent { width: 34px; height: 34px; flex: 0 0 auto; }
+.palette-hint { font-size: 10.5px; font-weight: 800; color: var(--ink-soft); }
 .pixel-side { display: flex; flex-direction: column; gap: 10px; }
 .pixel-frames { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .pf { border: 2px solid var(--ink); border-radius: 5px; padding: 1px; background: #e9dec4; aspect-ratio: 1; }
@@ -807,6 +810,17 @@ code { font-family: var(--font-mono); background: rgba(27,35,64,.08); padding: 1
 .pixel-zoom-label { font-family: var(--font-mono); font-size: 10px; min-width: 40px; text-align: center; }
 .pixel-grid-toggle { display: flex; align-items: center; gap: 5px; font-size: 10.5px; font-weight: 800; color: var(--ink-soft); }
 .pixel-grid-toggle input { accent-color: var(--blue); }
+.pixel-tools .pixel-grid-toggle { flex-basis: 100%; justify-content: center; }
+.pixel-color-wheel { display: flex; flex-direction: column; gap: 6px; align-items: center; width: 100%; }
+.pixel-wheel-canvas {
+  width: 100%; max-width: 176px; height: auto; display: block;
+  border: 2px solid var(--ink); border-radius: 6px; touch-action: none; cursor: crosshair;
+  box-shadow: 2px 2px 0 rgba(27,35,64,.35);
+}
+.pixel-hue-range { width: 100%; accent-color: var(--blue); }
+.pixel-hex-row { display: flex; align-items: center; gap: 5px; width: 100%; }
+.pixel-color-preview { width: 24px; height: 24px; border: 2px solid var(--ink); border-radius: 5px; flex: 0 0 auto; background: #fff; }
+.pixel-hex { flex: 1 1 auto; min-width: 0; font-family: var(--font-mono); font-size: 11px; padding: 4px 6px; text-transform: lowercase; }
 
 /* editor de fondos */
 .bg-editor { display: flex; flex-direction: column; gap: 12px; }
@@ -1068,7 +1082,15 @@ code { font-family: var(--font-mono); background: rgba(27,35,64,.08); padding: 1
   letter-spacing: 0;
 }
 .test-speed { width: 68px; padding: 5px 4px; font-size: 11px; flex: 0 0 auto; }
-.test-switches { white-space: nowrap; font-size: 10.5px; }
+.test-switches {
+  white-space: nowrap; font-size: 10.5px; flex: 0 0 auto;
+  color: var(--ink); background: #fffdf7;
+  border: 2px solid var(--ink); border-radius: 6px;
+  padding: 4px 7px; cursor: pointer;
+  box-shadow: 1px 1px 0 rgba(27,35,64,.35);
+}
+.test-switches:hover { background: #f3e8c9; }
+.test-switches input { margin: 0; }
 .text-list { display: flex; flex-direction: column; gap: 4px; }
 .text-list-item {
   display: flex; align-items: center; gap: 5px; padding: 4px 5px;

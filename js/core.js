@@ -9,7 +9,7 @@
 
   MI.W = 1280;
   MI.H = 720;
-  MI.VERSION = 3;
+  MI.VERSION = 4;
   MI.FORMAT = 'microgames-inc';
   MI.OBJ_MIN = 48;
   MI.OBJ_MAX = 256;
@@ -18,6 +18,37 @@
   MI.MAX_TEXTS = 30;
   MI.ANIM_COUNT = 4;
   MI.MAX_ANIM_NAME = 12;
+
+  // Paleta por defecto de los objetos (0 = transparente). Cada objeto guarda
+  // su propia copia para poder personalizar los colores sin afectar a los demás.
+  MI.DEFAULT_PALETTE = [
+    null,
+    '#10131f', // 1 tinta
+    '#ffffff', // 2 blanco
+    '#c3cbe0', // 3 gris claro
+    '#6b7594', // 4 gris
+    '#ff4d5e', // 5 rojo
+    '#ff8a3d', // 6 naranja
+    '#ffd23f', // 7 amarillo
+    '#8bd450', // 8 lima
+    '#3fbf6b', // 9 verde
+    '#4fd1ff', // a cian
+    '#3aa7ff', // b azul
+    '#a45cff', // c morado
+    '#ff86c8', // d rosa
+    '#8a5a2b', // e marrón
+    '#4a2a12'  // f marrón oscuro
+  ];
+  MI.normalizePalette = function (raw) {
+    const out = MI.DEFAULT_PALETTE.slice();
+    if (Array.isArray(raw)) {
+      for (let i = 1; i < 16; i++) {
+        const c = raw[i];
+        if (typeof c === 'string' && /^#[0-9a-fA-F]{6}$/.test(c)) out[i] = c.toLowerCase();
+      }
+    }
+    return out;
+  };
 
   // Velocidad de animación: 1 = más lento, 5 = más rápido.
   MI.ANIM_SPEEDS = [
@@ -66,8 +97,29 @@
   };
 
   // Versión visible del producto (independiente de la versión del esquema).
-  MI.APP_VERSION = '0.3.2';
+  MI.APP_VERSION = '0.4.1';
   MI.CHANGELOG = [
+    {
+      version: '0.4.1',
+      title: 'Colores sin recolorear y etiqueta de interruptores',
+      items: [
+        'El editor de píxeles ya no recolorea todos los sprites al cambiar un color: la sección «Colores del objeto» se reduce al color transparente y cada color elegido con la rueda o el HEX se asigna a una casilla libre al dibujar.',
+        'Los píxeles ya dibujados conservan su color aunque cambies el color activo o dibujes en otra animación.',
+        'La barra superior del editor muestra «Ver interruptores» junto a su casilla, con un estilo visible al lado del botón Guardar.'
+      ]
+    },
+    {
+      version: '0.4',
+      title: 'Formas, colores a medida y fondos propios',
+      items: [
+        'El editor de píxeles añade herramientas de cuadrado y círculo por arrastre, con el color de trazo activo y una opción para dibujarlos rellenos o solo con contorno.',
+        'La paleta de colores se sustituye por una rueda de color cuadrangular con selector HEX editable: escribe un código como #4fd1ff para fijar el color exacto.',
+        'Cada objeto guarda su propia paleta de 15 colores, así puedes personalizarlos sin cambiar el aspecto de los demás objetos.',
+        'El fondo del escenario permite importar imágenes JPG o PNG desde el dispositivo. Si la imagen no es 16:9 se estira para ocupar todo el escenario de 1280×720.',
+        'Si el efecto «Congelar» sigue activo cuando termina el tiempo, el microjuego termina automáticamente en derrota.',
+        'El texto «Ver interruptores» queda visible junto a su casilla en la barra del editor.'
+      ]
+    },
     {
       version: '0.3.2',
       title: 'Congelar permanente y sonido de derrota',
@@ -475,6 +527,7 @@
         return {
           id: String(o.id || U.uid('uobj')),
           name: String(o.name || ('Objeto ' + (i + 1))).slice(0, 24),
+          palette: MI.normalizePalette(o.palette),
           animations: MI.normalizeAnimations(o),
           createdAt: Number(o.createdAt) || Date.now()
         };
@@ -486,6 +539,7 @@
       const template = {
         id: U.uid('uobj'),
         name: String(name || obj.name || 'Mi objeto').replace(/\s+/g, ' ').trim().slice(0, 24) || 'Mi objeto',
+        palette: MI.normalizePalette(obj.palette),
         animations: MI.normalizeAnimations(obj),
         createdAt: Date.now()
       };
@@ -614,7 +668,11 @@
       bg: {
         color: /^#[0-9a-fA-F]{6}$/.test((src.bg || {}).color || '') ? src.bg.color : '#101a36',
         pattern: MI.patterns.indexOf((src.bg || {}).pattern) >= 0 ? src.bg.pattern : 'grid',
-        accent: /^#[0-9a-fA-F]{6}$/.test((src.bg || {}).accent || '') ? src.bg.accent : '#4fd1ff'
+        accent: /^#[0-9a-fA-F]{6}$/.test((src.bg || {}).accent || '') ? src.bg.accent : '#4fd1ff',
+        image: (function () {
+          const img = (src.bg || {}).image;
+          return typeof img === 'string' && /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/i.test(img) ? img : null;
+        })()
       },
       goal: { type: 'switches', groups: [], objectId: null, zoneId: null },
       objects: [],
@@ -693,6 +751,7 @@
           h: pw(zone.h, 56, 16, 2880)
         },
         visible: o.visible !== false,
+        palette: MI.normalizePalette(o.palette),
         animations,
         // Alias heredados: primera animación y su velocidad en fps.
         anims: animations[0].frames.slice(),
@@ -955,7 +1014,7 @@
       author: 'Tú',
       duration: 4000,
       music: 'alegre',
-      bg: { color: '#101a36', pattern: 'grid', accent: '#4fd1ff' },
+      bg: { color: '#101a36', pattern: 'grid', accent: '#4fd1ff', image: null },
       goal: { type: 'switches', groups: [], objectId: null, zoneId: null },
       objects: [],
       zones: [],

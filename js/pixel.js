@@ -11,20 +11,67 @@
 
   const P = MI.pixelEditor = {};
 
+  /* ----------------------------- utilidades de color ----------------------------- */
+  function hexToRgb(hex) {
+    const h = String(hex || '').replace('#', '');
+    if (!/^[0-9a-fA-F]{6}$/.test(h)) return null;
+    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  }
+  function rgbToHex(r, g, b) {
+    const c = v => U.clamp(Math.round(v), 0, 255).toString(16).padStart(2, '0');
+    return '#' + c(r) + c(g) + c(b);
+  }
+  function rgbToHsv(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    const max = Math.max(r, g, b), min = Math.min(r, g, b);
+    const d = max - min;
+    let h = 0;
+    if (d) {
+      if (max === r) h = ((g - b) / d) % 6;
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h *= 60;
+      if (h < 0) h += 360;
+    }
+    return { h, s: max ? d / max : 0, v: max };
+  }
+  function hsvToRgb(h, s, v) {
+    const c = v * s;
+    const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+    const m = v - c;
+    let r = 0, g = 0, b = 0;
+    if (h < 60) { r = c; g = x; }
+    else if (h < 120) { r = x; g = c; }
+    else if (h < 180) { g = c; b = x; }
+    else if (h < 240) { g = x; b = c; }
+    else if (h < 300) { r = x; b = c; }
+    else { r = c; b = x; }
+    return [(r + m) * 255, (g + m) * 255, (b + m) * 255];
+  }
+
   P.open = function (obj, animIndex, frameIndex, onClose) {
     if (!obj) return;
     const animations = MI.objectAnimations(obj);
     let animIdx = U.clamp(animIndex | 0, 0, 3);
     const frameSeed = U.clamp(frameIndex | 0, 0, 3);
+    const paletteColors = MI.normalizePalette(obj.palette);
+    obj.palette = paletteColors;
     const state = {
       anim: animIdx,
       frame: frameSeed,
       tool: 'pencil',
       color: 1,
+      // Color de dibujo activo. Se guarda aparte de la paleta para no
+      // recolorear los píxeles ya dibujados al cambiar de color.
+      hex: paletteColors[1] || '#10131f',
+      transparent: false,
+      fillShape: false,
       changed: false,
       down: false,
       last: null,
       hover: null,
+      shapeStart: null,
+      shapeEnd: null,
       history: [],
       hIndex: -1,
       zoom: 24,
@@ -92,6 +139,8 @@
       { id: 'pencil', icon: '✏️', name: 'Lápiz' },
       { id: 'eraser', icon: '🧽', name: 'Borrador' },
       { id: 'fill', icon: '🪣', name: 'Relleno' },
+      { id: 'rect', icon: '▭', name: 'Cuadrado' },
+      { id: 'ellipse', icon: '◯', name: 'Círculo' },
       { id: 'picker', icon: '💧', name: 'Cuentagotas' }
     ];
     const toolsWrap = el('div', { class: 'pixel-tools' });
@@ -107,27 +156,218 @@
       toolsWrap.appendChild(b);
     });
 
-    const palette = el('div', { class: 'palette' });
-    const paletteBtns = [];
-    MI.sprites.PALETTE.forEach((color, idx) => {
-      const b = el('button', {
-        type: 'button',
-        class: idx === 0 ? 'transparent' : '',
-        title: MI.sprites.PALETTE_NAMES[idx],
-        style: color ? { background: color } : {}
+    const fillShapeToggle = el('input', { type: 'checkbox', checked: state.fillShape });
+    const fillShapeLabel = el('label', { class: 'pixel-grid-toggle', title: 'Dibujar el cuadrado o el círculo relleno' }, [
+      fillShapeToggle,
+      el('span', { text: 'Rellenar forma' })
+    ]);
+    fillShapeToggle.addEventListener('change', () => {
+      state.fillShape = fillShapeToggle.checked;
+      if (state.shapeStart && state.shapeEnd) redraw();
+    });
+    toolsWrap.appendChild(fillShapeLabel);
+
+    // Solo se muestra la casilla transparente. Los colores se eligen con la
+    // rueda/HEX y se asignan a casillas libres al dibujar, de modo que cambiar
+    // de color nunca recolorea los píxeles que ya existen.
+    const palette = el('div', { class: 'palette palette-transparent' });
+    const transparentBtn = el('button', {
+      type: 'button',
+      class: 'transparent',
+      title: 'Color transparente: borra el píxel'
+    });
+    transparentBtn.addEventListener('click', () => selectColor(0));
+    palette.appendChild(transparentBtn);
+    palette.appendChild(el('span', { class: 'palette-hint', text: 'Transparente' }));
+
+    function refreshPalette() {
+      transparentBtn.classList.toggle('active', !!state.transparent);
+    }
+
+    /* Rueda de color cuadrangular + selector HEX para el color activo. */
+    const wheelCanvas = el('canvas', { width: 156, height: 112, class: 'pixel-wheel-canvas' });
+    const wheelCtx = wheelCanvas.getContext('2d');
+    const hueRange = el('input', {
+      type: 'range', min: 0, max: 359, step: 1, value: '0',
+      class: 'pixel-hue-range', title: 'Tono del color'
+    });
+    const hexInput = el('input', {
+      type: 'text', class: 'input pixel-hex', maxlength: '7', spellcheck: 'false',
+      value: paletteColors[1] || '#ffffff', title: 'Código HEX del color'
+    });
+    const colorPreview = el('span', { class: 'pixel-color-preview' });
+    const wheelState = { h: 0, s: 1, v: 1 };
+    let wheelDragging = false;
+
+    function drawWheel() {
+      const w = wheelCanvas.width, h = wheelCanvas.height;
+      const img = wheelCtx.createImageData(w, h);
+      for (let y = 0; y < h; y++) {
+        const v = 1 - y / (h - 1);
+        for (let x = 0; x < w; x++) {
+          const s = x / (w - 1);
+          const rgb = hsvToRgb(wheelState.h, s, v);
+          const i = (y * w + x) * 4;
+          img.data[i] = rgb[0];
+          img.data[i + 1] = rgb[1];
+          img.data[i + 2] = rgb[2];
+          img.data[i + 3] = 255;
+        }
+      }
+      wheelCtx.putImageData(img, 0, 0);
+      const mx = wheelState.s * (w - 1);
+      const my = (1 - wheelState.v) * (h - 1);
+      wheelCtx.strokeStyle = '#10131f';
+      wheelCtx.lineWidth = 3;
+      wheelCtx.beginPath(); wheelCtx.arc(mx, my, 6, 0, Math.PI * 2); wheelCtx.stroke();
+      wheelCtx.strokeStyle = '#ffffff';
+      wheelCtx.lineWidth = 2;
+      wheelCtx.beginPath(); wheelCtx.arc(mx, my, 6, 0, Math.PI * 2); wheelCtx.stroke();
+    }
+
+    function setDrawingHex(hex) {
+      state.hex = hex;
+      state.transparent = false;
+      hexInput.value = hex;
+      colorPreview.style.background = hex;
+      refreshPalette();
+    }
+
+    function applyWheelColor() {
+      const rgb = hsvToRgb(wheelState.h, wheelState.s, wheelState.v);
+      const hex = rgbToHex(rgb[0], rgb[1], rgb[2]);
+      setDrawingHex(hex);
+      drawWheel();
+      redraw();
+    }
+
+    function syncWheelToColor() {
+      const hex = state.hex || paletteColors[1] || '#ffffff';
+      const rgb = hexToRgb(hex) || [255, 255, 255];
+      const hsv = rgbToHsv(rgb[0], rgb[1], rgb[2]);
+      wheelState.h = hsv.h;
+      wheelState.s = hsv.s;
+      wheelState.v = hsv.v;
+      hueRange.value = String(Math.round(hsv.h));
+      hexInput.value = hex;
+      colorPreview.style.background = hex;
+      drawWheel();
+    }
+
+    /* Casillas (1-15) que ya usan alguna celda de cualquier animación. */
+    function usedSlots() {
+      const used = new Set();
+      animations.forEach(a => {
+        (a.frames || []).forEach(data => {
+          const s = String(data || '');
+          for (let i = 0; i < s.length; i++) {
+            const v = parseInt(s[i], 16);
+            if (v) used.add(v);
+          }
+        });
       });
-      if (idx === state.color) b.classList.add('active');
-      b.addEventListener('click', () => {
+      return used;
+    }
+
+    /* Devuelve la casilla del color indicado (reutiliza una libre si hace
+       falta). Las casillas ocupadas nunca se modifican, así que cambiar de
+       color no recolorea los píxeles ya dibujados. */
+    function ensureSlotForColor(hex) {
+      const target = String(hex || '').toLowerCase();
+      for (let i = 1; i < 16; i++) {
+        if ((paletteColors[i] || '').toLowerCase() === target) return i;
+      }
+      const used = usedSlots();
+      for (let i = 15; i >= 1; i--) {
+        if (!used.has(i)) {
+          paletteColors[i] = target;
+          obj.palette = paletteColors;
+          state.changed = true;
+          return i;
+        }
+      }
+      return null;
+    }
+
+    function resolvePaint() {
+      if (state.transparent) return 0;
+      return ensureSlotForColor(state.hex);
+    }
+
+    function selectColor(idx) {
+      idx = U.clamp(idx | 0, 0, 15);
+      if (idx === 0 || !paletteColors[idx]) {
+        state.transparent = true;
+        state.color = 0;
+      } else {
+        state.transparent = false;
         state.color = idx;
+        state.hex = paletteColors[idx];
         if (state.tool === 'eraser') {
           state.tool = 'pencil';
           Object.keys(toolBtns).forEach(k => toolBtns[k].classList.toggle('active', k === 'pencil'));
         }
-        paletteBtns.forEach((pb, i) => pb.classList.toggle('active', i === idx));
-      });
-      paletteBtns.push(b);
-      palette.appendChild(b);
+      }
+      refreshPalette();
+      syncWheelToColor();
+    }
+
+    function pickWheelAt(e) {
+      const r = wheelCanvas.getBoundingClientRect();
+      const x = U.clamp((e.clientX - r.left) / r.width, 0, 1);
+      const y = U.clamp((e.clientY - r.top) / r.height, 0, 1);
+      wheelState.s = x;
+      wheelState.v = 1 - y;
+      applyWheelColor();
+    }
+
+    wheelCanvas.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      wheelDragging = true;
+      try { wheelCanvas.setPointerCapture(e.pointerId); } catch (err) { /* noop */ }
+      pickWheelAt(e);
     });
+    wheelCanvas.addEventListener('pointermove', (e) => {
+      if (!wheelDragging) return;
+      e.preventDefault();
+      pickWheelAt(e);
+    });
+    function stopWheel(e) {
+      wheelDragging = false;
+      try { wheelCanvas.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
+    }
+    wheelCanvas.addEventListener('pointerup', stopWheel);
+    wheelCanvas.addEventListener('pointercancel', stopWheel);
+    wheelCanvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+    hueRange.addEventListener('input', () => {
+      wheelState.h = Number(hueRange.value) || 0;
+      applyWheelColor();
+    });
+
+    hexInput.addEventListener('input', () => {
+      const v = hexInput.value.trim();
+      if (!/^#?[0-9a-fA-F]{6}$/.test(v)) return;
+      const hex = '#' + v.replace('#', '').toLowerCase();
+      setDrawingHex(hex);
+      const rgb = hexToRgb(hex);
+      const hsv = rgbToHsv(rgb[0], rgb[1], rgb[2]);
+      wheelState.h = hsv.h;
+      wheelState.s = hsv.s;
+      wheelState.v = hsv.v;
+      hueRange.value = String(Math.round(hsv.h));
+      drawWheel();
+      redraw();
+    });
+    hexInput.addEventListener('change', syncWheelToColor);
+    hexInput.addEventListener('blur', syncWheelToColor);
+
+    const wheelWrap = el('div', { class: 'pixel-color-wheel' }, [
+      wheelCanvas,
+      hueRange,
+      el('div', { class: 'pixel-hex-row' }, [colorPreview, hexInput]),
+      el('p', { class: 'field-note', style: { margin: 0, fontSize: '9px', textAlign: 'center' }, text: 'Elige un color con la rueda o escribe un HEX. Se usará al pintar sin cambiar los píxeles ya dibujados.' })
+    ]);
 
     const framesWrap = el('div', { class: 'pixel-frames' });
     const frameBtns = [];
@@ -171,7 +411,7 @@
     MI.sprites.keys().forEach(key => {
       const b = el('button', { type: 'button', title: MI.sprites.DISPLAY_NAMES[key] || key });
       const c = el('canvas', { width: 16, height: 16 });
-      MI.sprites.thumb(c, MI.sprites.preset(key));
+      MI.sprites.thumb(c, MI.sprites.preset(key), paletteColors);
       b.appendChild(c);
       b.addEventListener('click', () => {
         pushHistory();
@@ -261,7 +501,11 @@
         framesWrap
       ]),
       el('div', {}, [
-        el('div', { class: 'micro-label', text: 'Paleta' }),
+        el('div', { class: 'micro-label', text: 'Rueda de color' }),
+        wheelWrap
+      ]),
+      el('div', {}, [
+        el('div', { class: 'micro-label', text: 'Color transparente' }),
         palette
       ]),
       el('div', {}, [
@@ -334,8 +578,71 @@
 
     function updateThumbs() {
       for (let i = 0; i < 4; i++) {
-        MI.sprites.thumb(frameCanvases[i], frameData(i));
+        MI.sprites.thumb(frameCanvases[i], frameData(i), paletteColors);
       }
+    }
+
+    function isShapeTool() {
+      return state.tool === 'rect' || state.tool === 'ellipse';
+    }
+
+    function shapeCells(start, end, type, fill) {
+      const x0 = Math.min(start.x, end.x), x1 = Math.max(start.x, end.x);
+      const y0 = Math.min(start.y, end.y), y1 = Math.max(start.y, end.y);
+      const cells = [];
+      if (type === 'rect') {
+        for (let y = y0; y <= y1; y++) {
+          for (let x = x0; x <= x1; x++) {
+            if (fill || x === x0 || x === x1 || y === y0 || y === y1) cells.push([x, y]);
+          }
+        }
+        return cells;
+      }
+      // Elipse inscrita en el rectángulo que forma el arrastre.
+      const cx = (x0 + x1 + 1) / 2;
+      const cy = (y0 + y1 + 1) / 2;
+      const rx = (x1 - x0 + 1) / 2;
+      const ry = (y1 - y0 + 1) / 2;
+      if (rx < 1 || ry < 1) {
+        // Arrastres muy finos: se dibujan como una línea o un punto.
+        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) cells.push([x, y]);
+        return cells;
+      }
+      const inside = (x, y) => {
+        const dx = (x + 0.5 - cx) / rx;
+        const dy = (y + 0.5 - cy) / ry;
+        return dx * dx + dy * dy <= 1.0001;
+      };
+      for (let y = y0; y <= y1; y++) {
+        for (let x = x0; x <= x1; x++) {
+          if (!inside(x, y)) continue;
+          if (fill) { cells.push([x, y]); continue; }
+          if (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)) {
+            cells.push([x, y]);
+          }
+        }
+      }
+      return cells;
+    }
+
+    function drawShapePreview(PX) {
+      if (!state.down || !state.shapeStart || !state.shapeEnd) return;
+      const cells = shapeCells(state.shapeStart, state.shapeEnd, state.tool, state.fillShape);
+      ctx.fillStyle = state.color === 0
+        ? 'rgba(255,255,255,.22)'
+        : (paletteColors[state.color] || state.hex || '#ffffff');
+      cells.forEach(([x, y]) => ctx.fillRect(x * PX, y * PX, PX, PX));
+      const x0 = Math.min(state.shapeStart.x, state.shapeEnd.x);
+      const x1 = Math.max(state.shapeStart.x, state.shapeEnd.x);
+      const y0 = Math.min(state.shapeStart.y, state.shapeEnd.y);
+      const y1 = Math.max(state.shapeStart.y, state.shapeEnd.y);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,.9)';
+      ctx.lineWidth = 2;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(x0 * PX + 1, y0 * PX + 1, (x1 - x0 + 1) * PX - 2, (y1 - y0 + 1) * PX - 2);
+      ctx.setLineDash([]);
+      ctx.restore();
     }
 
     function redraw() {
@@ -361,10 +668,11 @@
         for (let x = 0; x < 16; x++) {
           const v = grid[y * 16 + x];
           if (!v) continue;
-          ctx.fillStyle = MI.sprites.PALETTE[v];
+          ctx.fillStyle = paletteColors[v] || '#ffffff';
           ctx.fillRect(x * PX, y * PX, PX, PX);
         }
       }
+      drawShapePreview(PX);
       if (state.showGrid) {
         ctx.strokeStyle = 'rgba(255,255,255,.09)';
         ctx.lineWidth = 1;
@@ -443,11 +751,23 @@
 
       if (state.tool === 'picker') {
         const v = grid[c.y * 16 + c.x];
-        state.color = v;
-        paletteBtns.forEach((pb, i) => pb.classList.toggle('active', i === v));
+        selectColor(v);
         state.tool = 'pencil';
         Object.keys(toolBtns).forEach(k => toolBtns[k].classList.toggle('active', k === 'pencil'));
         return;
+      }
+
+      // Resuelve la casilla de color del trazo; si no hay ninguna libre,
+      // se avisa en lugar de recolorear píxeles existentes.
+      if (state.tool === 'eraser') {
+        state.color = 0;
+      } else {
+        const value = resolvePaint();
+        if (value == null) {
+          MI.toast('Este objeto ya usa 15 colores. Borra algunos píxeles para poder usar otro color.', 'err');
+          return;
+        }
+        state.color = value;
       }
 
       pushHistory();
@@ -457,6 +777,10 @@
         const val = state.color;
         if (floodFill(c.x, c.y, val)) applyGrid();
         else historyNoop();
+      } else if (isShapeTool()) {
+        state.shapeStart = { x: c.x, y: c.y };
+        state.shapeEnd = { x: c.x, y: c.y };
+        redraw();
       } else {
         lineTo(c.x, c.y);
         state.last = { x: c.x, y: c.y };
@@ -470,11 +794,33 @@
       state.hIndex = state.history.length - 1;
     }
 
+    function commitShape() {
+      if (!state.shapeStart || !state.shapeEnd) {
+        state.shapeStart = null;
+        state.shapeEnd = null;
+        return;
+      }
+      const cells = shapeCells(state.shapeStart, state.shapeEnd, state.tool, state.fillShape);
+      let touched = false;
+      for (const [x, y] of cells) {
+        if (putCell(x, y, state.color)) touched = true;
+      }
+      state.shapeStart = null;
+      state.shapeEnd = null;
+      if (touched) applyGrid();
+      else historyNoop();
+      updateThumbs();
+      redraw();
+    }
+
     canvas.addEventListener('pointermove', (e) => {
       const c = cellAt(e);
       if (!c) { if (state.hover) { state.hover = null; redraw(); } return; }
       state.hover = c;
-      if (state.down && (state.tool === 'pencil' || state.tool === 'eraser')) {
+      if (state.down && isShapeTool()) {
+        state.shapeEnd = c;
+        redraw();
+      } else if (state.down && (state.tool === 'pencil' || state.tool === 'eraser')) {
         lineTo(c.x, c.y);
         applyGrid();
       } else {
@@ -482,14 +828,23 @@
       }
     });
 
-    function stopPaint(e) {
+    function stopPaint(e, commit) {
+      if (state.down && isShapeTool()) {
+        if (commit) commitShape();
+        else {
+          state.shapeStart = null;
+          state.shapeEnd = null;
+          historyNoop();
+          redraw();
+        }
+      }
       state.down = false;
       state.last = null;
       try { canvas.releasePointerCapture(e.pointerId); } catch (err) { /* noop */ }
       updateThumbs();
     }
-    canvas.addEventListener('pointerup', stopPaint);
-    canvas.addEventListener('pointercancel', stopPaint);
+    canvas.addEventListener('pointerup', (e) => stopPaint(e, true));
+    canvas.addEventListener('pointercancel', (e) => stopPaint(e, false));
     canvas.addEventListener('pointerleave', () => {
       state.hover = null;
       redraw();
@@ -512,6 +867,7 @@
     syncAnims();
     syncFrames();
     updateThumbs();
+    syncWheelToColor();
     setZoom(state.zoom);
   };
 
