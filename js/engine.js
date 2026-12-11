@@ -235,18 +235,22 @@
         case 'ball': {
           const z = this.getZone(m.zoneId);
           if (!z) { o.motion = null; break; }
-          o.vy += 900 * PX * sec;
+          const g = 900 * PX;
+          const left = z.x, right = z.x + z.w - o.w, top = z.y, bottom = z.y + z.h - o.h;
+          // Altura de rebote constante: sale del suelo siempre con la misma
+          // velocidad vertical, sin perder energía en cada bote.
+          const travel = Math.max(0, bottom - top);
+          const apex = Math.min(travel, Math.max(24, Math.min(z.h * 0.35, 200)));
+          const bounceVy = Math.sqrt(2 * g * apex);
+          o.vy += g * sec;
           o.x += o.vx * sec;
           o.y += o.vy * sec;
-          const left = z.x, right = z.x + z.w - o.w, top = z.y, bottom = z.y + z.h - o.h;
-          if (o.x < left) { o.x = left; o.vx = Math.abs(o.vx) * 0.82; }
-          if (o.x > right) { o.x = right; o.vx = -Math.abs(o.vx) * 0.82; }
-          if (o.y < top) { o.y = top; o.vy = Math.abs(o.vy) * 0.7; }
+          if (o.x < left) { o.x = left; o.vx = Math.abs(o.vx); }
+          if (o.x > right) { o.x = Math.max(left, right); o.vx = -Math.abs(o.vx); }
+          if (o.y < top) { o.y = top; o.vy = Math.abs(o.vy); }
           if (o.y > bottom) {
-            o.y = bottom;
-            o.vy = -Math.abs(o.vy) * 0.72;
-            if (Math.abs(o.vy) < 40 * PX) o.vy = 0;
-            o.vx *= 0.985;
+            o.y = Math.max(top, bottom);
+            o.vy = bounceVy > 0 ? -bounceVy : 0;
           }
           break;
         }
@@ -545,19 +549,37 @@
           if (!actor) break;
           const z = this.getZone(action.zoneId);
           if (!z) break;
+          const mode = action.mode === 'billiard' ? 'billiard' : (action.mode === 'fly' ? 'fly' : (action.mode === 'ball' ? 'ball' : 'wobble'));
+          const prevMotion = actor.motion;
+          // Un balón ya activo no se reinicia: así conserva su dirección y su
+          // rebote aunque la regla se vuelva a disparar.
+          if (mode === 'ball' && prevMotion && prevMotion.type === 'ball') {
+            actor.motion.zoneId = action.zoneId;
+            actor.motion.speed = action.speed;
+            actor.motion.avoid = !!action.avoid;
+            actor.x = U.clamp(actor.x, z.x, z.x + Math.max(0, z.w - actor.w));
+            actor.y = U.clamp(actor.y, z.y, z.y + Math.max(0, z.h - actor.h));
+            break;
+          }
           actor.motion = {
-            type: action.mode === 'billiard' ? 'billiard' : (action.mode === 'fly' ? 'fly' : (action.mode === 'ball' ? 'ball' : 'wobble')),
+            type: mode,
             zoneId: action.zoneId, speed: action.speed, avoid: !!action.avoid,
             timer: 0, tx: 0, ty: 0
           };
           actor.x = U.clamp(actor.x, z.x, z.x + Math.max(0, z.w - actor.w));
           actor.y = U.clamp(actor.y, z.y, z.y + Math.max(0, z.h - actor.h));
-          if (action.mode === 'billiard') {
+          if (mode === 'billiard') {
             const a = Math.random() * Math.PI * 2;
             actor.vx = Math.cos(a) * action.speed;
             actor.vy = Math.sin(a) * action.speed;
-          } else if (action.mode === 'ball') {
-            actor.vx = U.rand(-60, 60);
+          } else if (mode === 'ball') {
+            // Conserva la dirección horizontal de un movimiento anterior
+            // (por ejemplo «Movimiento · En línea recta»), incluso si es 0.
+            // Si no había movimiento, elige un sentido con la velocidad
+            // configurada.
+            actor.vx = prevMotion
+              ? (Number(actor.vx) || 0)
+              : (Math.random() < 0.5 ? -1 : 1) * Math.max(30, Number(action.speed) || 60);
             actor.vy = 0;
           } else {
             actor.vx = U.rand(-action.speed, action.speed);

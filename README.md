@@ -1,4 +1,4 @@
-# Microgames Inc. 0.4.1
+# Microgames Inc. 0.4.2
 
 Homenaje a **WarioWare: Do It Yourself** (Nintendo DS): un editor visual de microjuegos de 4 segundos, 8 segundos o infinitos, más una colección de ejemplos jugables. Todo funciona en el navegador, sin servidor y sin instalar nada.
 
@@ -38,7 +38,7 @@ No hay backend, ni build, ni dependencias: HTML, CSS y JavaScript clásicos.
 - **Acciones**
   - Movimiento en línea recta (dirección fija o aleatoria, hacia un punto, desde otro sitio u objeto), con velocidad de **1 a 5**. La dirección aleatoria elige una de las **8 direcciones** de la cuadrícula.
   - Salto a punto/zona (cualquier punto o intentando no solaparse) o a un objeto.
-  - Vagar (meneo, billar, volar, botar), detenerse, intercambiar posiciones, acercarse a un objeto. Deambular y acercarse también usan velocidad de **1 a 5**.
+  - Vagar (meneo, billar, volar, balón), detenerse, intercambiar posiciones, acercarse a un objeto. Deambular y acercarse también usan velocidad de **1 a 5**. El balón bota siempre a la misma altura y conserva la dirección horizontal de un movimiento anterior.
   - Derrota, sonido, interruptor ON/OFF, cambiar a una animación y celda concretas o detener animación.
   - **Objeto invisible** (ocultar o volver a mostrar) y **Añadir texto** temporal con fuente, tamaño, color, alineación, posición y duración.
   - Efectos: destello, confeti, temblor y congelar. Congelar invierte los colores del fondo y los objetos, bloquea los toques, deja el reloj en marcha y, si sigue activo al agotarse el tiempo, hace que el microjuego termine en derrota.
@@ -73,6 +73,14 @@ No hay backend, ni build, ni dependencias: HTML, CSS y JavaScript clásicos.
   - Importar y exportar microjuegos como archivo `.json`.
   - 15 efectos de sonido 8-bit (incluido el de la pista de entrada) y 7 pistas chiptune seleccionables.
   - Guardado automático en `localStorage`, borrador de sesión y copias de los ejemplos.
+
+## Novedades de 0.4.2
+
+- **Balón con rebote constante**: al deambular en modo **Balón**, el objeto bota siempre a la misma altura. Ya no pierde impulso en cada bote ni se detiene al cabo de unos segundos.
+- **Dirección previa respetada**: si antes se ejecutó un «Movimiento · En línea recta», el balón conserva su dirección horizontal en lugar de elegir una nueva al azar.
+- **Objetos visibles en las acciones**: en acciones como **Saltar a otro objeto**, el desplegable muestra el objeto elegido en vez de quedarse en «— Elige objeto —».
+- **Confirmación al salir**: si cierras el editor con cambios sin guardar, se pide confirmación con las opciones **Seguir editando**, **Guardar y salir** y **Salir sin guardar**.
+- **Versión visible actualizada**: el título, la marca y el pie muestran **0.4.2**.
 
 ## Novedades de 0.4.1
 

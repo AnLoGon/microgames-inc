@@ -1039,11 +1039,37 @@
     }
   }
 
-  function exitEditor() {
-    if (state.dirty) MI.toast('Borrador guardado. Puedes continuar desde el menú.');
+  function leaveEditor() {
     E.close();
     if (state.onExit) state.onExit();
     else if (MI.app) MI.app.showScreen('menu');
+  }
+
+  function exitEditor() {
+    if (!state.dirty || !state.game) { leaveEditor(); return; }
+    const name = state.game.name || 'este microjuego';
+    MI.modal.open({
+      title: 'Cambios sin guardar',
+      narrow: true,
+      body: el('p', {
+        style: { fontSize: '13px', lineHeight: '1.55' },
+        text: '«' + name + '» tiene cambios que no has guardado en «Mis microjuegos». Si sales ahora se conservará un borrador para continuar más tarde.'
+      }),
+      footer: [
+        { label: 'Seguir editando', className: 'btn-paper' },
+        {
+          label: 'Guardar y salir', className: 'btn-primary', close: false,
+          onClick: () => {
+            saveGame();
+            if (!state.dirty) { MI.modal.close(); leaveEditor(); }
+          }
+        },
+        {
+          label: 'Salir sin guardar', className: 'btn-danger',
+          onClick: () => leaveEditor()
+        }
+      ]
+    });
   }
   E.exit = exitEditor;
 
@@ -3037,7 +3063,7 @@
     if (!opts.length) {
       return el('p', { class: 'rule-warn', style: { padding: 0 }, text: '⚠ Necesitas otro objeto para esta acción.' });
     }
-    opts.unshift({ value: action.objectId || '', label: '— Elige objeto —', disabled: true });
+    opts.unshift({ value: '', label: '— Elige objeto —', disabled: true });
     return mkSelect(opts, action.objectId || '', (v) => {
       action.objectId = v; commit(); renderAll();
     });

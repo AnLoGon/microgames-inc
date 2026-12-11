@@ -97,8 +97,18 @@
   };
 
   // Versión visible del producto (independiente de la versión del esquema).
-  MI.APP_VERSION = '0.4.1';
+  MI.APP_VERSION = '0.4.2';
   MI.CHANGELOG = [
+    {
+      version: '0.4.2',
+      title: 'Balón constante, objetos en acciones y salida segura',
+      items: [
+        'El deambular «Balón» rebota siempre a la misma altura: no pierde energía ni se queda quieto tras varios botes.',
+        'El balón conserva la dirección horizontal de un movimiento anterior, como «Movimiento · En línea recta», en lugar de elegir otra al azar.',
+        'Al elegir un objeto en acciones como «Saltar a otro objeto», el desplegable muestra el objeto seleccionado en vez de quedarse en «— Elige objeto —».',
+        'Al salir del editor con cambios sin guardar se pide confirmación, con opciones para seguir editando, guardar y salir o salir sin guardar.'
+      ]
+    },
     {
       version: '0.4.1',
       title: 'Colores sin recolorear y etiqueta de interruptores',
