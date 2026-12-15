@@ -1,4 +1,4 @@
-# Microgames Inc. 0.4.2
+# Microgames Inc. 0.5
 
 Homenaje a **WarioWare: Do It Yourself** (Nintendo DS): un editor visual de microjuegos de 4 segundos, 8 segundos o infinitos, más una colección de ejemplos jugables. Todo funciona en el navegador, sin servidor y sin instalar nada.
 
@@ -22,7 +22,7 @@ No hay backend, ni build, ni dependencias: HTML, CSS y JavaScript clásicos.
   - Etiquetas de objetos y zonas a alta resolución sobre el escenario, con nombres y medidas.
   - Colocación inicial en un punto fijo o aleatoria dentro de una zona definida por ti.
   - Zonas dibujables dentro o fuera del escenario.
-  - **Editor de fondos** con 11 texturas predefinidas (liso, rejilla, puntos, damero, rayas, atardecer, estrellas, ladrillos, ondas, nubes y circuito), colores base/acento, paletas rápidas e **importación de imágenes JPG/PNG** desde el dispositivo. Si la imagen no es 16:9 se estira para ocupar todo el escenario de 1280×720.
+  - **Editor de fondos** con 11 texturas predefinidas (liso, rejilla, puntos, damero, rayas, atardecer, estrellas, ladrillos, ondas, nubes y circuito), colores base/acento, paletas rápidas, **importación de imágenes JPG/PNG** desde el dispositivo y un **lienzo de dibujo píxel a píxel** con las mismas herramientas que el editor de píxeles (lápiz, borrador, relleno, cuadrado, círculo, cuentagotas, zoom, cuadrícula, deshacer/rehacer y rueda de color). Si la imagen no es 16:9 se estira para ocupar todo el escenario de 1280×720.
   - Reglas *sujeto → disparador → acciones*, con repetición opcional.
   - **Textos en el escenario**: hasta 30 textos fijos con contenido, fuente, tamaño, color y alineación. Se colocan con la herramienta **T Texto** o desde la pestaña **Juego**.
   - **Objetos invisibles**: dejan de dibujarse, no reciben toques ni se ven afectados por reglas de contacto, movimiento o animación, pero conservan su interruptor ON/OFF.
@@ -38,7 +38,8 @@ No hay backend, ni build, ni dependencias: HTML, CSS y JavaScript clásicos.
 - **Acciones**
   - Movimiento en línea recta (dirección fija o aleatoria, hacia un punto, desde otro sitio u objeto), con velocidad de **1 a 5**. La dirección aleatoria elige una de las **8 direcciones** de la cuadrícula.
   - Salto a punto/zona (cualquier punto o intentando no solaparse) o a un objeto.
-  - Vagar (meneo, billar, volar, balón), detenerse, intercambiar posiciones, acercarse a un objeto. Deambular y acercarse también usan velocidad de **1 a 5**. El balón bota siempre a la misma altura y conserva la dirección horizontal de un movimiento anterior.
+  - Vagar (meneo, billar, volar, balón), detenerse, intercambiar posiciones, acercarse a un objeto y **voltear** (girar 90/180/270/360° o invertir horizontal/verticalmente, al momento o animado durante la duración indicada). Deambular y acercarse también usan velocidad de **1 a 5**. El balón conserva el impulso y la dirección del movimiento anterior y rebota hasta el borde superior de su zona.
+  - Los contactos y rebotes con zonas usan solo los píxeles visibles: los huecos transparentes no chocan con los bordes.
   - Derrota, sonido, interruptor ON/OFF, cambiar a una animación y celda concretas o detener animación.
   - **Objeto invisible** (ocultar o volver a mostrar) y **Añadir texto** temporal con fuente, tamaño, color, alineación, posición y duración.
   - Efectos: destello, confeti, temblor y congelar. Congelar invierte los colores del fondo y los objetos, bloquea los toques, deja el reloj en marcha y, si sigue activo al agotarse el tiempo, hace que el microjuego termine en derrota.
@@ -73,6 +74,22 @@ No hay backend, ni build, ni dependencias: HTML, CSS y JavaScript clásicos.
   - Importar y exportar microjuegos como archivo `.json`.
   - 15 efectos de sonido 8-bit (incluido el de la pista de entrada) y 7 pistas chiptune seleccionables.
   - Guardado automático en `localStorage`, borrador de sesión y copias de los ejemplos.
+
+## Novedades de 0.5
+
+- **Giros animados en «Voltear»**: si indicas una duración mayor que **0 ms**, el objeto rota progresivamente durante ese tiempo en lugar de esperar y girar de golpe. Con **0 ms** el cambio sigue siendo inmediato. Los volteos horizontales y verticales se pliegan como una tarjeta.
+- **Zonas con colisiones por píxeles**: los píxeles transparentes de los objetos ya no tocan, se solapan ni rebotan con los bordes de las zonas. Solo cuentan los píxeles visibles, también al deambular.
+- **Fondos dibujados**: el editor de fondos estrena una pestaña **Dibujo** con el mismo lienzo y las mismas herramientas que el editor de píxeles: lápiz, borrador, relleno, cuadrado, círculo, cuentagotas, relleno de formas, zoom, cuadrícula, deshacer/rehacer, mover el dibujo y rueda de color con HEX.
+- **El dibujo se guarda con el microjuego**: tiene prioridad sobre las texturas predefinidas y los píxeles transparentes muestran el color base del fondo. El lienzo es de **32×18** y se estira para ocupar todo el escenario 1280×720.
+- **Deshacer y rehacer fiables** en el editor de píxeles y en el lienzo del fondo: al rehacer se recupera el último cambio realizado.
+- **Versión visible actualizada**: el título, la marca y el pie muestran **0.5**.
+
+## Novedades de 0.4.3
+
+- **Balón con impulso**: si antes se ejecutó un movimiento en línea recta, el balón conserva su fuerza y dirección (horizontal, vertical o diagonal). La gravedad lo hace botar y cada rebote alcanza el borde superior de la zona de deambulación.
+- **Píxeles sólidos**: los píxeles transparentes de los objetos ya no son pulsables ni cuentan en los contactos y solapamientos entre objetos. Solo los píxeles con color reciben toques y colisiones, incluso con objetos girados o invertidos.
+- **Acción Voltear**: gira un objeto **90°, 180°, 270° o 360°**, o lo invierte horizontal o verticalmente. Puede ocurrir inmediatamente o después de un retardo en milisegundos.
+- **Versión visible actualizada**: el título, la marca y el pie muestran **0.4.3**.
 
 ## Novedades de 0.4.2
 
@@ -127,7 +144,7 @@ js/audio.js       Efectos de sonido y música chiptune con tempo variable
 js/engine.js      Motor de simulación (triggers, acciones, tiempo, dibujo)
 js/examples.js    Microjuegos de ejemplo
 js/editor.js      Editor visual, reglas, objetos, zonas, fondos y línea de tiempo
-js/pixel.js       Editor de píxeles 16×16 con formas, color sin recolorear, zoom, cuadrícula y celdas por animación
+js/pixel.js       Editor de píxeles 16×16 y editor del fondo dibujado 32×18 con las mismas herramientas
 js/player.js      Reproductor, pista de entrada, resultados, pausa y maratón
 js/app.js         Navegación, galería, borradores, ayuda y ajustes
 ```
@@ -138,6 +155,7 @@ js/app.js         Navegación, galería, borradores, ayuda y ajustes
 - «Mis objetos» también se guarda en `localStorage`; si borras los datos del navegador se pierden esos objetos guardados (los ya colocados en un microjuego se conservan con él).
 - Cada objeto tiene su propia paleta de 15 colores. El color activo de la rueda/HEX se asigna a una casilla libre al dibujar, así que los píxeles ya pintados conservan su color. Si el objeto ya usa las 15 casillas, borra píxeles de algún color para liberar una.
 - Las imágenes de fondo se guardan dentro del microjuego como datos incrustados. Usa imágenes no demasiado grandes para que quepan en el espacio de `localStorage`; si necesitas conservar muchos fondos, exporta el microjuego a `.json`.
+- El fondo dibujado se guarda con el microjuego como una rejilla de 32×18. Tiene prioridad sobre las texturas; usa «Borrar todo» en la pestaña Dibujo para volver a la textura. Los píxeles transparentes muestran el color base.
 - Los textos fijos del escenario se dibujan por debajo de los objetos; los textos de la acción «Añadir texto» aparecen por encima y pueden tener duración o quedarse hasta el final.
 - Un objeto invisible conserva su interruptor ON/OFF y puede volver a mostrarse con la misma acción «Objeto invisible».
 - Los ejemplos siempre están disponibles; al editarlos se abre una copia sin guardar.

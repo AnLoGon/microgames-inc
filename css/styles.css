@@ -838,6 +838,19 @@ code { font-family: var(--font-mono); background: rgba(27,35,64,.08); padding: 1
 .bg-palettes { display: flex; gap: 8px; flex-wrap: wrap; }
 .bg-palette { width: 42px; height: 42px; border: 2px solid var(--ink); border-radius: 8px; box-shadow: 2px 2px 0 rgba(27,35,64,.35); }
 .bg-palette:active { transform: translate(1px,1px); box-shadow: none; }
+.bg-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.bg-tab {
+  border: 2px solid var(--ink); background: #fffdf7; border-radius: 7px;
+  font-size: 12px; font-weight: 900; padding: 6px 11px; box-shadow: 2px 2px 0 rgba(27,35,64,.35);
+}
+.bg-tab.active { background: var(--yellow); }
+.bg-tab:active { transform: translate(1px,1px); box-shadow: none; }
+.bg-pixel-canvas {
+  display: block; image-rendering: pixelated; touch-action: none;
+  cursor: crosshair; max-width: 100%; height: auto;
+}
+.bg-pixel-editor { margin-top: 4px; }
+.bg-pane[hidden] { display: none !important; }
 .size-presets .btn { flex: 1 1 30%; }
 
 /* ---------------- Help / docs ---------------- */

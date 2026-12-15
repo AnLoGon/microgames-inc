@@ -9,7 +9,7 @@
 
   MI.W = 1280;
   MI.H = 720;
-  MI.VERSION = 4;
+  MI.VERSION = 5;
   MI.FORMAT = 'microgames-inc';
   MI.OBJ_MIN = 48;
   MI.OBJ_MAX = 256;
@@ -97,8 +97,29 @@
   };
 
   // Versión visible del producto (independiente de la versión del esquema).
-  MI.APP_VERSION = '0.4.2';
+  MI.APP_VERSION = '0.5';
   MI.CHANGELOG = [
+    {
+      version: '0.5',
+      title: 'Giros animados, zonas por píxeles y fondos dibujados',
+      items: [
+        '«Voltear» anima el giro durante la duración indicada: 0 ms sigue siendo inmediato y cualquier valor mayor hace que el objeto rote progresivamente. Los volteos se pliegan como una tarjeta.',
+        'Los píxeles transparentes tampoco colisionan con los bordes de las zonas: los contactos, solapamientos y rebotes usan solo los píxeles visibles.',
+        'El editor de fondos incluye un lienzo de dibujo como el editor de píxeles, con lápiz, borrador, relleno, cuadrado, círculo, cuentagotas, zoom, cuadrícula, deshacer/rehacer y rueda de color.',
+        'El fondo dibujado se guarda con el microjuego y tiene prioridad sobre las texturas; los píxeles transparentes muestran el color base.',
+        'Deshacer y rehacer funcionan de forma fiable en el editor de píxeles y en el lienzo del fondo: el último cambio se recupera al rehacer.'
+      ]
+    },
+    {
+      version: '0.4.3',
+      title: 'Balón con impulso, píxeles sólidos y voltear objetos',
+      items: [
+        'El balón conserva la fuerza y la dirección horizontal, vertical o diagonal del movimiento en línea recta anterior, y rebota hasta el borde superior de la zona de deambulación.',
+        'Los píxeles transparentes de los objetos ya no reciben toques ni cuentan en los contactos y solapamientos: solo colisionan los píxeles con color.',
+        'Nueva acción «Voltear»: gira un objeto 90, 180, 270 o 360 grados, o lo invierte horizontal o verticalmente, de forma inmediata o tras un retardo en milisegundos.',
+        'La nueva acción respeta los giros acumulados y los volteos, también al detectar toques y colisiones.'
+      ]
+    },
     {
       version: '0.4.2',
       title: 'Balón constante, objetos en acciones y salida segura',
@@ -604,6 +625,7 @@
     stop: 'Movimiento · Detenerse',
     swap: 'Movimiento · Cambiar posiciones',
     approach: 'Movimiento · Acercarse a',
+    turn: 'Voltear · Girar o invertir',
     lose: 'Derrota',
     sound: 'Sonido',
     switch: 'Interruptor',
@@ -682,6 +704,15 @@
         image: (function () {
           const img = (src.bg || {}).image;
           return typeof img === 'string' && /^data:image\/(?:png|jpeg);base64,[A-Za-z0-9+/=]+$/i.test(img) ? img : null;
+        })(),
+        pixel: (function () {
+          const p = (src.bg || {}).pixel;
+          if (!p || typeof p !== 'object') return null;
+          const w = U.clamp(Math.round(num(p.w, 32)), 8, 64);
+          const h = U.clamp(Math.round(num(p.h, 18)), 8, 64);
+          const data = typeof p.data === 'string' ? p.data : '';
+          if (data.length !== w * h || !/^[0-9a-f]+$/i.test(data)) return null;
+          return { w, h, data: data.toLowerCase(), palette: MI.normalizePalette(p.palette) };
         })()
       },
       goal: { type: 'switches', groups: [], objectId: null, zoneId: null },
@@ -836,7 +867,7 @@
       const objRef = (v) => objIds.has(String(v)) ? String(v) : null;
       const zoneRef = (v) => zoneIds.has(String(v)) ? String(v) : null;
 
-      if (['moveDir', 'moveRandom', 'moveTo', 'moveFrom', 'jumpPoint', 'jumpZone', 'jumpObject', 'wander', 'swap', 'approach', 'anim', 'invisible'].indexOf(a.type) >= 0) {
+      if (['moveDir', 'moveRandom', 'moveTo', 'moveFrom', 'jumpPoint', 'jumpZone', 'jumpObject', 'wander', 'swap', 'approach', 'turn', 'anim', 'invisible'].indexOf(a.type) >= 0) {
         act.target = target;
       }
       switch (a.type) {
@@ -889,6 +920,11 @@
           act.distance = U.clamp(Math.round(num(a.distance, 0) * ka), 0, 1200);
           moveSpeed(act, a, 60, 16, 1200);
           if (!act.objectId) return null;
+          break;
+        case 'turn':
+          act.mode = ['rotate', 'flipH', 'flipV'].indexOf(a.mode) >= 0 ? a.mode : 'rotate';
+          act.angle = [90, 180, 270, 360].indexOf(Math.round(Number(a.angle))) >= 0 ? Math.round(Number(a.angle)) : 90;
+          act.delay = U.clamp(Math.round(num(a.delay, 0)), 0, 10000);
           break;
         case 'sound':
           act.soundId = String(a.soundId || 'blip');

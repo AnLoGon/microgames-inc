@@ -49,6 +49,7 @@
           id: o.id, def: o, name: o.name,
           x, y, w: o.w, h: o.h,
           vx: 0, vy: 0, motion: null,
+          rotation: 0, flipX: false, flipY: false, pendingTurns: [], scaleX: 1, scaleY: 1,
           switch: false, turnedOn: false, turnedOff: false,
           visible: o.visible !== false,
           anim: 0, frame: 0, animTime: 0, animating: true, lastLoop: false, frameChanged: false,
@@ -69,6 +70,253 @@
       return this.zones.find(z => z.id === id) || null;
     }
 
+    /* --------------------- píxeles visibles y transformaciones --------------------- */
+    frameData(o) {
+      const animations = MI.objectAnimations(o.def);
+      const anim = animations[o.anim] || animations[0];
+      const frames = (anim && anim.frames) || [];
+      return frames[o.frame] || frames[0] || null;
+    }
+
+    // Comprueba si el punto toca un píxel con color del objeto. Tiene en cuenta
+    // el giro y los volteos para que los píxeles transparentes no cuenten.
+    opaqueAt(o, x, y, data, tolPx) {
+      data = data || this.frameData(o);
+      if (!data || data.length !== 256 || o.w <= 0 || o.h <= 0) return false;
+      const w = o.w, h = o.h;
+      const cellW = w / 16, cellH = h / 16;
+      const rad = (Number(o.rotation) || 0) * Math.PI / 180;
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+      const cx = o.x + w / 2, cy = o.y + h / 2;
+      const test = (px, py) => {
+        const dx = px - cx, dy = py - cy;
+        let lx = dx * cos + dy * sin + w / 2;
+        let ly = -dx * sin + dy * cos + h / 2;
+        if (o.flipX) lx = w - lx;
+        if (o.flipY) ly = h - ly;
+        if (lx < 0 || lx >= w || ly < 0 || ly >= h) return false;
+        const col = Math.floor(lx / cellW), row = Math.floor(ly / cellH);
+        const ch = data[row * 16 + col] || '0';
+        return ch !== '0';
+      };
+      if (test(x, y)) return true;
+      const tol = Number(tolPx) || 0;
+      if (tol <= 0) return false;
+      const step = Math.max(3, Math.min(cellW, cellH));
+      for (let oy = -tol; oy <= tol; oy += step) {
+        for (let ox = -tol; ox <= tol; ox += step) {
+          if ((ox || oy) && test(x + ox, y + oy)) return true;
+        }
+      }
+      return false;
+    }
+
+    cellCenter(o, col, row) {
+      let lx = (col + 0.5) * (o.w / 16);
+      let ly = (row + 0.5) * (o.h / 16);
+      if (o.flipX) lx = o.w - lx;
+      if (o.flipY) ly = o.h - ly;
+      const u = lx - o.w / 2, v = ly - o.h / 2;
+      const rad = (Number(o.rotation) || 0) * Math.PI / 180;
+      const cos = Math.cos(rad), sin = Math.sin(rad);
+      return {
+        x: o.x + o.w / 2 + u * cos - v * sin,
+        y: o.y + o.h / 2 + u * sin + v * cos
+      };
+    }
+
+    // Fracción del objeto con menos píxeles visibles que se superpone a los
+    // píxeles visibles del otro. Los huecos transparentes no cuentan.
+    pixelOverlapRatio(a, b) {
+      const dx = (a.x + a.w / 2) - (b.x + b.w / 2);
+      const dy = (a.y + a.h / 2) - (b.y + b.h / 2);
+      const reach = (Math.hypot(a.w, a.h) + Math.hypot(b.w, b.h)) / 2;
+      if (Math.hypot(dx, dy) >= reach) return 0;
+      const dataA = this.frameData(a), dataB = this.frameData(b);
+      if (!dataA || !dataB) return 0;
+      const count = (data) => {
+        let n = 0;
+        for (let i = 0; i < 256; i++) if ((data[i] || '0') !== '0') n++;
+        return n;
+      };
+      const ca = count(dataA), cb = count(dataB);
+      if (!ca || !cb) return 0;
+      const aFirst = a.w * a.h <= b.w * b.h;
+      const src = aFirst ? a : b, dst = aFirst ? b : a;
+      const srcData = aFirst ? dataA : dataB, dstData = aFirst ? dataB : dataA;
+      let hits = 0, total = 0;
+      for (let row = 0; row < 16; row++) {
+        for (let col = 0; col < 16; col++) {
+          if ((srcData[row * 16 + col] || '0') === '0') continue;
+          total++;
+          const p = this.cellCenter(src, col, row);
+          if (this.opaqueAt(dst, p.x, p.y, dstData, 0)) hits++;
+        }
+      }
+      return total ? hits / total : 0;
+    }
+
+    // Contacto entre dos objetos usando solo sus píxeles visibles.
+    pixelTouch(a, b, tol) {
+      const t = tol == null ? 8 : tol;
+      const dx = (a.x + a.w / 2) - (b.x + b.w / 2);
+      const dy = (a.y + a.h / 2) - (b.y + b.h / 2);
+      const reach = (Math.hypot(a.w, a.h) + Math.hypot(b.w, b.h)) / 2 + t;
+      if (Math.hypot(dx, dy) >= reach) return false;
+      const dataA = this.frameData(a), dataB = this.frameData(b);
+      if (!dataA || !dataB) return false;
+      const count = (data) => {
+        let n = 0;
+        for (let i = 0; i < 256; i++) if ((data[i] || '0') !== '0') n++;
+        return n;
+      };
+      const ca = count(dataA), cb = count(dataB);
+      if (!ca || !cb) return false;
+      const aFirst = a.w * a.h <= b.w * b.h;
+      const src = aFirst ? a : b, dst = aFirst ? b : a;
+      const srcData = aFirst ? dataA : dataB, dstData = aFirst ? dataB : dataA;
+      const margin = t + Math.max(src.w / 32, src.h / 32) + Math.max(dst.w / 32, dst.h / 32);
+      for (let row = 0; row < 16; row++) {
+        for (let col = 0; col < 16; col++) {
+          if ((srcData[row * 16 + col] || '0') === '0') continue;
+          const p = this.cellCenter(src, col, row);
+          if (this.opaqueAt(dst, p.x, p.y, dstData, margin)) return true;
+        }
+      }
+      return false;
+    }
+
+    applyTurn(o, turn) {
+      if (!turn) return;
+      if (turn.mode === 'flipH') o.flipX = !o.flipX;
+      else if (turn.mode === 'flipV') o.flipY = !o.flipY;
+      else {
+        const angle = [90, 180, 270, 360].indexOf(Number(turn.angle)) >= 0 ? Number(turn.angle) : 90;
+        o.rotation = ((Number(o.rotation) || 0) + angle) % 360;
+      }
+    }
+
+    // Giros y volteos programados. Con duración 0 se aplican al instante; con
+    // duración mayor, el giro se anima durante ese tiempo y el volteo se pliega
+    // como una tarjeta, en lugar de esperar y cambiar de golpe.
+    updateTurns(o, dt) {
+      if (!o.pendingTurns || !o.pendingTurns.length) return;
+      const t = o.pendingTurns[0];
+      const duration = Math.max(0, Number(t.duration != null ? t.duration : t.remaining) || 0);
+      if (duration <= 0) {
+        this.applyTurn(o, t);
+        o.pendingTurns.shift();
+        return;
+      }
+      if (t.fromRotation == null) {
+        t.elapsed = 0;
+        t.duration = duration;
+        t.fromRotation = Number(o.rotation) || 0;
+        t.flipped = false;
+      }
+      t.elapsed += dt;
+      const p = Math.min(1, t.elapsed / t.duration);
+      if (t.mode === 'rotate') {
+        o.rotation = t.fromRotation + t.angle * p;
+      } else {
+        // 1 → 0 → 1: el objeto se estrecha hasta desaparecer y vuelve a
+        // aparecer ya invertido.
+        const fold = Math.max(0, Math.abs(1 - 2 * p));
+        if (t.mode === 'flipH') o.scaleX = fold;
+        else o.scaleY = fold;
+        if (p >= 0.5 && !t.flipped) {
+          t.flipped = true;
+          if (t.mode === 'flipH') o.flipX = !o.flipX;
+          else o.flipY = !o.flipY;
+        }
+      }
+      if (p >= 1) {
+        if (t.mode === 'rotate') o.rotation = ((t.fromRotation + t.angle) % 360 + 360) % 360;
+        o.scaleX = 1;
+        o.scaleY = 1;
+        if (!t.flipped) {
+          if (t.mode === 'flipH') o.flipX = !o.flipX;
+          else if (t.mode === 'flipV') o.flipY = !o.flipY;
+        }
+        o.pendingTurns.shift();
+      }
+    }
+
+    // Comprueba si algún píxel con color del objeto toca o entra en la zona.
+    // Los píxeles transparentes no cuentan, tampoco en los bordes de la zona.
+    pixelTouchZone(o, z, tol) {
+      const data = this.frameData(o);
+      if (!data || !z) return false;
+      const half = Math.max(o.w / 32, o.h / 32);
+      const limit = (tol == null ? 8 : tol) + half;
+      const limit2 = limit * limit;
+      for (let row = 0; row < 16; row++) {
+        for (let col = 0; col < 16; col++) {
+          if ((data[row * 16 + col] || '0') === '0') continue;
+          const p = this.cellCenter(o, col, row);
+          const dx = Math.max(z.x - p.x, 0, p.x - (z.x + z.w));
+          const dy = Math.max(z.y - p.y, 0, p.y - (z.y + z.h));
+          if (dx * dx + dy * dy <= limit2) return true;
+        }
+      }
+      return false;
+    }
+
+    // Fracción de píxeles visibles del objeto que están dentro de la zona.
+    pixelOverlapZone(o, z) {
+      const data = this.frameData(o);
+      if (!data || !z) return 0;
+      let total = 0, inside = 0;
+      for (let row = 0; row < 16; row++) {
+        for (let col = 0; col < 16; col++) {
+          if ((data[row * 16 + col] || '0') === '0') continue;
+          total++;
+          const p = this.cellCenter(o, col, row);
+          if (p.x >= z.x && p.x <= z.x + z.w && p.y >= z.y && p.y <= z.y + z.h) inside++;
+        }
+      }
+      return total ? inside / total : 0;
+    }
+
+    // Márgenes entre la caja del objeto y sus píxeles visibles. Sirven para
+    // que los huecos transparentes no choquen con los bordes de una zona.
+    visibleMargins(o, data) {
+      data = data || this.frameData(o);
+      const none = { left: 0, top: 0, right: 0, bottom: 0 };
+      if (!data) return none;
+      const halfW = o.w / 32, halfH = o.h / 32;
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      let any = false;
+      for (let row = 0; row < 16; row++) {
+        for (let col = 0; col < 16; col++) {
+          if ((data[row * 16 + col] || '0') === '0') continue;
+          const p = this.cellCenter(o, col, row);
+          any = true;
+          minX = Math.min(minX, p.x - halfW);
+          maxX = Math.max(maxX, p.x + halfW);
+          minY = Math.min(minY, p.y - halfH);
+          maxY = Math.max(maxY, p.y + halfH);
+        }
+      }
+      if (!any) return none;
+      return {
+        left: minX - o.x,
+        top: minY - o.y,
+        right: (o.x + o.w) - maxX,
+        bottom: (o.y + o.h) - maxY
+      };
+    }
+
+    zoneLimits(o, z) {
+      const m = this.visibleMargins(o);
+      return {
+        left: z.x - m.left,
+        right: z.x + z.w - o.w + m.right,
+        top: z.y - m.top,
+        bottom: z.y + z.h - o.h + m.bottom
+      };
+    }
+
     /* ------------------------------ entrada ------------------------------ */
     pointerDown(x, y) {
       if (this.ended) return;
@@ -78,7 +326,7 @@
       for (let i = this.objects.length - 1; i >= 0; i--) {
         const o = this.objects[i];
         if (!o.visible) continue;
-        if (x >= o.x && x <= o.x + o.w && y >= o.y && y <= o.y + o.h) { hit = o; break; }
+        if (this.opaqueAt(o, x, y)) { hit = o; break; }
       }
       this.taps.push({ x, y, id: hit ? hit.id : null, obj: hit });
       this.effects.ripples.push({ x, y, life: 380, max: 380 });
@@ -132,6 +380,8 @@
 
     updateObject(o, dt) {
       if (!o.visible) return;
+      // Giros y volteos programados: se animan durante su duración.
+      if (o.pendingTurns && o.pendingTurns.length) this.updateTurns(o, dt);
       // animación de la animación activa (0-3)
       const def = o.def;
       const animations = MI.objectAnimations(def);
@@ -236,11 +486,11 @@
           const z = this.getZone(m.zoneId);
           if (!z) { o.motion = null; break; }
           const g = 900 * PX;
-          const left = z.x, right = z.x + z.w - o.w, top = z.y, bottom = z.y + z.h - o.h;
-          // Altura de rebote constante: sale del suelo siempre con la misma
-          // velocidad vertical, sin perder energía en cada bote.
+          const lim = this.zoneLimits(o, z);
+          const left = lim.left, right = lim.right, top = lim.top, bottom = lim.bottom;
+          // La altura máxima del rebote es el borde superior de la zona.
           const travel = Math.max(0, bottom - top);
-          const apex = Math.min(travel, Math.max(24, Math.min(z.h * 0.35, 200)));
+          const apex = travel;
           const bounceVy = Math.sqrt(2 * g * apex);
           o.vy += g * sec;
           o.x += o.vx * sec;
@@ -258,18 +508,18 @@
     }
 
     keepInZone(o, z, soft) {
-      const left = z.x, right = z.x + z.w - o.w, top = z.y, bottom = z.y + z.h - o.h;
-      if (o.x < left) { o.x = left; if (soft) o.vx = Math.abs(o.vx); }
-      if (o.x > right) { o.x = Math.max(left, right); if (soft) o.vx = -Math.abs(o.vx); }
-      if (o.y < top) { o.y = top; if (soft) o.vy = Math.abs(o.vy); }
-      if (o.y > bottom) { o.y = Math.max(top, bottom); if (soft) o.vy = -Math.abs(o.vy); }
+      const lim = this.zoneLimits(o, z);
+      if (o.x < lim.left) { o.x = lim.left; if (soft) o.vx = Math.abs(o.vx); }
+      if (o.x > lim.right) { o.x = Math.max(lim.left, lim.right); if (soft) o.vx = -Math.abs(o.vx); }
+      if (o.y < lim.top) { o.y = lim.top; if (soft) o.vy = Math.abs(o.vy); }
+      if (o.y > lim.bottom) { o.y = Math.max(lim.top, lim.bottom); if (soft) o.vy = -Math.abs(o.vy); }
     }
     bounceInZone(o, z) {
-      const left = z.x, right = z.x + z.w - o.w, top = z.y, bottom = z.y + z.h - o.h;
-      if (o.x < left) { o.x = left; o.vx = Math.abs(o.vx); }
-      else if (o.x > right) { o.x = Math.max(left, right); o.vx = -Math.abs(o.vx); }
-      if (o.y < top) { o.y = top; o.vy = Math.abs(o.vy); }
-      else if (o.y > bottom) { o.y = Math.max(top, bottom); o.vy = -Math.abs(o.vy); }
+      const lim = this.zoneLimits(o, z);
+      if (o.x < lim.left) { o.x = lim.left; o.vx = Math.abs(o.vx); }
+      else if (o.x > lim.right) { o.x = Math.max(lim.left, lim.right); o.vx = -Math.abs(o.vx); }
+      if (o.y < lim.top) { o.y = lim.top; o.vy = Math.abs(o.vy); }
+      else if (o.y > lim.bottom) { o.y = Math.max(lim.top, lim.bottom); o.vy = -Math.abs(o.vy); }
     }
 
     pickPointInZone(zone, obj, avoid, others) {
@@ -319,7 +569,7 @@
       } else if (g.type === 'reach' && g.objectId && g.zoneId) {
         const o = this.getObject(g.objectId);
         const z = this.getZone(g.zoneId);
-        if (o && z && U.overlapRatio(rect(o), z) > 0.25) this.win('reach');
+        if (o && z && this.pixelOverlapZone(o, z) > 0.25) this.win('reach');
       }
     }
 
@@ -418,14 +668,15 @@
           const other = trig.mode === 'zone' ? this.getZone(trig.zoneId) : this.getObject(trig.objectId);
           if (!other) return false;
           if (other.visible === false) return false;
-          return U.rectsTouch(rect(subject), other, 8);
+          if (trig.mode === 'zone') return this.pixelTouchZone(subject, other, 8);
+          return this.pixelTouch(subject, other, 8);
         }
         case 'overlap': {
           if (!subject) return false;
           const other = trig.mode === 'zone' ? this.getZone(trig.zoneId) : this.getObject(trig.objectId);
           if (!other || other.visible === false) return false;
-          const inter = U.overlapRatio(rect(subject), other);
-          return inter >= 0.45;
+          if (trig.mode === 'zone') return this.pixelOverlapZone(subject, other) >= 0.45;
+          return this.pixelOverlapRatio(subject, other) >= 0.45;
         }
         case 'anim': {
           if (!subject) return false;
@@ -573,14 +824,16 @@
             actor.vx = Math.cos(a) * action.speed;
             actor.vy = Math.sin(a) * action.speed;
           } else if (mode === 'ball') {
-            // Conserva la dirección horizontal de un movimiento anterior
-            // (por ejemplo «Movimiento · En línea recta»), incluso si es 0.
-            // Si no había movimiento, elige un sentido con la velocidad
-            // configurada.
-            actor.vx = prevMotion
-              ? (Number(actor.vx) || 0)
-              : (Math.random() < 0.5 ? -1 : 1) * Math.max(30, Number(action.speed) || 60);
-            actor.vy = 0;
+            // Conserva la fuerza y la dirección del movimiento anterior
+            // (horizontal, vertical o diagonal). Si no había movimiento,
+            // elige un sentido con la velocidad configurada.
+            if (prevMotion) {
+              actor.vx = Number(actor.vx) || 0;
+              actor.vy = Number(actor.vy) || 0;
+            } else {
+              actor.vx = (Math.random() < 0.5 ? -1 : 1) * Math.max(30, Number(action.speed) || 60);
+              actor.vy = 0;
+            }
           } else {
             actor.vx = U.rand(-action.speed, action.speed);
             actor.vy = U.rand(-action.speed, action.speed);
@@ -661,6 +914,21 @@
             obj.frame = action.frame != null ? U.clamp(action.frame | 0, 0, 3) : 0;
             obj.animTime = 0;
             obj.animating = true;
+          }
+          break;
+        }
+        case 'turn': {
+          if (!actor) break;
+          const turn = {
+            mode: action.mode === 'flipH' ? 'flipH' : (action.mode === 'flipV' ? 'flipV' : 'rotate'),
+            angle: [90, 180, 270, 360].indexOf(Number(action.angle)) >= 0 ? Number(action.angle) : 90,
+            duration: Math.max(0, Number(action.delay) || 0),
+            elapsed: 0
+          };
+          if (turn.duration <= 0 && (!actor.pendingTurns || !actor.pendingTurns.length)) this.applyTurn(actor, turn);
+          else {
+            if (!actor.pendingTurns) actor.pendingTurns = [];
+            actor.pendingTurns.push(turn);
           }
           break;
         }
@@ -766,7 +1034,10 @@
         const anim = animations[o.anim] || animations[0];
         const data = (anim && anim.frames[o.frame]) || (anim && anim.frames[0]);
         if (o.flashSwitch > 0) o.flashSwitch = Math.max(0, o.flashSwitch - 16);
-        MI.sprites.draw(ctx, data, o.x, o.y, o.w, o.h, o.def.palette);
+        MI.sprites.draw(ctx, data, o.x, o.y, o.w, o.h, o.def.palette, {
+          rotation: o.rotation, flipX: o.flipX, flipY: o.flipY,
+          scaleX: o.scaleX, scaleY: o.scaleY
+        });
       }
       // Textos creados por la acción «Añadir texto» (encima de los objetos).
       for (const t of this.dynamicTexts) {

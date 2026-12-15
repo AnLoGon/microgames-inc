@@ -1705,7 +1705,9 @@
       class: 'field-note',
       text: state.game.bg && state.game.bg.image
         ? 'Hay una imagen de fondo activa: se estira para ocupar todo el escenario 1280×720. Quítala para volver a usar el color y el patrón.'
-        : 'También puedes importar una imagen JPG o PNG desde el dispositivo.'
+        : (state.game.bg && state.game.bg.pixel
+          ? 'Hay un dibujo de fondo activo: tiene prioridad sobre las texturas. Ábrelo con «Editor de fondos» para seguir pintándolo.'
+          : 'También puedes importar una imagen JPG o PNG, o dibujar el fondo píxel a píxel desde «Editor de fondos».')
     }));
     addField(body, 'Color base', el('input', {
       type: 'color', class: 'input', value: state.game.bg.color,
@@ -1990,7 +1992,29 @@
 
     const body = el('div', { class: 'bg-editor' });
     const stageBox = el('div', { class: 'bg-preview-wrap' }, preview);
-    body.appendChild(stageBox);
+    const stylesPane = el('div', { class: 'bg-pane' });
+    const drawPane = el('div', { class: 'bg-pane', hidden: true });
+    const tabRow = el('div', { class: 'bg-tabs' });
+    const stylesTab = el('button', { class: 'bg-tab active', type: 'button', text: '🎨 Estilos' });
+    const drawTab = el('button', { class: 'bg-tab', type: 'button', text: '✏️ Dibujo' });
+    tabRow.append(stylesTab, drawTab);
+    body.append(stageBox, tabRow, stylesPane, drawPane);
+
+    function setTab(tab) {
+      const styles = tab === 'styles';
+      stylesTab.classList.toggle('active', styles);
+      drawTab.classList.toggle('active', !styles);
+      stylesPane.hidden = !styles;
+      drawPane.hidden = styles;
+      stageBox.hidden = !styles;
+      if (styles) paint();
+    }
+    stylesTab.addEventListener('click', () => setTab('styles'));
+    drawTab.addEventListener('click', () => setTab('draw'));
+
+    /* ----------------------------- estilos ----------------------------- */
+    const drawShortcut = smallBtn('✏️ Dibujar el fondo', () => setTab('draw'), 'btn-cyan');
+    stylesPane.appendChild(el('div', { class: 'btn-row' }, [drawShortcut]));
 
     const imageRow = el('div', { class: 'btn-row' });
     const imageStatus = el('p', { class: 'field-note', style: { margin: 0 } });
@@ -2005,9 +2029,9 @@
       refreshImageUI();
     }, 'btn-danger');
     imageRow.append(importImageBtn, removeImageBtn);
-    body.appendChild(el('div', { class: 'micro-label', text: 'Imagen de fondo' }));
-    body.appendChild(imageRow);
-    body.appendChild(imageStatus);
+    stylesPane.appendChild(el('div', { class: 'micro-label', text: 'Imagen de fondo' }));
+    stylesPane.appendChild(imageRow);
+    stylesPane.appendChild(imageStatus);
     function refreshImageUI() {
       removeImageBtn.disabled = !bg.image;
       imageStatus.textContent = bg.image
@@ -2034,8 +2058,12 @@
       });
       grid.appendChild(b);
     });
-    body.appendChild(el('div', { class: 'micro-label', text: 'Texturas predefinidas' }));
-    body.appendChild(grid);
+    stylesPane.appendChild(el('div', { class: 'micro-label', text: 'Texturas predefinidas' }));
+    stylesPane.appendChild(grid);
+    stylesPane.appendChild(el('p', {
+      class: 'field-note',
+      text: 'Si hay un dibujo de fondo, tiene prioridad sobre estas texturas. Usa «✏️ Dibujo» y «Borrar todo» para volver a una textura.'
+    }));
 
     const colors = el('div', { class: 'row row-2' });
     colors.appendChild(el('div', { class: 'field' }, [
@@ -2054,7 +2082,7 @@
         onchange: () => { commit(); renderAll(); }
       })
     ]));
-    body.appendChild(colors);
+    stylesPane.appendChild(colors);
 
     // Paletas rápidas para no tener que elegir colores a mano.
     const palettes = [
@@ -2074,8 +2102,25 @@
       });
       paletteRow.appendChild(b);
     });
-    body.appendChild(el('div', { class: 'micro-label', text: 'Paletas rápidas' }));
-    body.appendChild(paletteRow);
+    stylesPane.appendChild(el('div', { class: 'micro-label', text: 'Paletas rápidas' }));
+    stylesPane.appendChild(paletteRow);
+
+    /* ----------------------------- dibujo ----------------------------- */
+    drawPane.appendChild(el('p', {
+      class: 'field-note',
+      text: 'Lienzo de píxeles con las mismas herramientas que el editor de píxeles. El dibujo se estira para ocupar todo el escenario y los píxeles transparentes muestran el color base.'
+    }));
+    if (bg.image) {
+      drawPane.appendChild(el('p', {
+        class: 'rule-warn',
+        text: '⚠ Hay una imagen importada que tiene prioridad sobre el dibujo. Quítala en «Estilos» para ver el lienzo.'
+      }));
+    }
+    const drawEditor = MI.pixelEditor.createBackgroundEditor(bg, {
+      onChange: () => { paint(); drawStage(); },
+      onCommit: () => { commit(); }
+    });
+    drawPane.appendChild(drawEditor.node);
 
     MI.modal.open({
       title: 'Editor de fondo de pantalla',
@@ -2083,6 +2128,7 @@
       body,
       footer: [{ label: 'Hecho ✓', className: 'btn-lime', onClick: () => { commit(); renderAll(); } }]
     });
+    setTab('styles');
     paint();
   }
   E.openBackgroundEditor = openBackgroundEditor;
@@ -2484,7 +2530,7 @@
       </div>
       <h3 style="font-family:var(--font-display);font-size:13px;margin:16px 0 7px">Acciones</h3>
       <div class="help-grid">
-        <div class="help-card action"><h3>Movimiento</h3><p>Línea recta en 8 direcciones, hacia un punto u otro objeto, saltos, deambular (meneo, bola de billar, moscardón, balón), detenerse, cambiar posiciones y acercarse a otro objeto.</p></div>
+        <div class="help-card action"><h3>Movimiento</h3><p>Línea recta en 8 direcciones, hacia un punto u otro objeto, saltos, deambular (meneo, bola de billar, moscardón, balón), detenerse, cambiar posiciones, acercarse a otro objeto y voltear (girar o invertir).</p></div>
         <div class="help-card action"><h3>Estado y efectos</h3><p>Derrota, sonido, interruptor ON/OFF, cambiar a una animación concreta o detenerla, destello, confeti, temblor y congelar (invierte colores y bloquea los toques).</p></div>
         <div class="help-card action"><h3>Orden de las acciones</h3><p>Se ejecutan de arriba abajo. Arrastra el asa <strong>⋮⋮</strong> o usa <strong>▲ ▼</strong> para cambiar el orden; el número azul indica cuál va primero.</p></div>
       </div>
@@ -2513,6 +2559,7 @@
     stop: 'Movimiento · Detenerse',
     swap: 'Movimiento · Cambiar posiciones',
     approach: 'Movimiento · Acercarse a otro objeto',
+    turn: 'Voltear · Girar o invertir',
     lose: 'Derrota',
     sound: 'Sonido',
     switch: 'Interruptor',
@@ -2827,6 +2874,7 @@
       case 'approach':
         if (!other) return null;
         return Object.assign(base, { objectId: other, distance: 0, speedLevel: 3, speed: MI.moveSpeed(3) });
+      case 'turn': return Object.assign(base, { mode: 'rotate', angle: 90, delay: 0 });
       case 'lose': return { type: 'lose' };
       case 'sound': return { type: 'sound', soundId: 'blip' };
       case 'switch': return Object.assign(base, { objectId: 'self', value: true });
@@ -3359,6 +3407,9 @@
         parent.appendChild(checkRow('Intentar no solapar', action.avoid, (v) => {
           action.avoid = v; commit(); renderAll();
         }));
+        if ((action.mode || 'wobble') === 'ball') {
+          parent.appendChild(el('p', { class: 'field-note', text: 'El balón conserva el impulso del movimiento anterior y rebota hasta el borde superior de la zona.' }));
+        }
         break;
       }
       case 'stop':
@@ -3381,6 +3432,33 @@
           el('span', { class: 'micro-label', style: { margin: 0 }, text: 'Velocidad' }),
           speedSelect(action, 3)
         ]));
+        break;
+      }
+      case 'turn': {
+        parent.appendChild(el('span', { class: 'micro-label', text: 'Qué hacer' }));
+        parent.appendChild(mkSelect([
+          { value: 'rotate', label: 'Girar' },
+          { value: 'flipH', label: 'Invertir horizontalmente' },
+          { value: 'flipV', label: 'Invertir verticalmente' }
+        ], action.mode || 'rotate', (v) => {
+          action.mode = v; commit(); renderAll();
+        }));
+        if ((action.mode || 'rotate') === 'rotate') {
+          const angleRow = el('div', { class: 'rule-inline', style: { marginTop: '5px' } });
+          angleRow.appendChild(el('span', { class: 'micro-label', style: { margin: 0 }, text: 'Giro' }));
+          angleRow.appendChild(mkSelect([90, 180, 270, 360].map(n => ({ value: n, label: n + '°' })), action.angle || 90, (v) => {
+            action.angle = Number(v) || 90; commit(); renderAll();
+          }));
+          parent.appendChild(angleRow);
+        }
+        const delayRow = el('div', { class: 'rule-inline', style: { marginTop: '5px' } });
+        delayRow.appendChild(el('span', { class: 'micro-label', style: { margin: 0 }, text: 'Duración' }));
+        delayRow.appendChild(mkNum(action.delay || 0, (v) => {
+          action.delay = U.clamp(v, 0, 10000); commit(); renderAll();
+        }, { cls: 'num', min: 0, max: 10000, step: 50 }));
+        delayRow.appendChild(el('span', { class: 'unit', text: 'ms' }));
+        parent.appendChild(delayRow);
+        parent.appendChild(el('p', { class: 'field-note', text: '0 ms = inmediato. Con más de 0 ms el giro se anima durante ese tiempo (y el volteo se pliega como una tarjeta). Los giros se suman al ángulo actual.' }));
         break;
       }
       case 'lose':

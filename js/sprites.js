@@ -455,10 +455,23 @@
     return c;
   }
 
-  function drawSprite(ctx, data, x, y, w, h, palette) {
+  function drawSprite(ctx, data, x, y, w, h, palette, opts) {
     if (!data || data.length !== 256) return;
     ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(canvasFor(data, palette), Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    const o = opts || {};
+    const rotation = Number(o.rotation) || 0;
+    const scaleX = o.scaleX == null ? 1 : (Number(o.scaleX) || 0);
+    const scaleY = o.scaleY == null ? 1 : (Number(o.scaleY) || 0);
+    if (!rotation && !o.flipX && !o.flipY && scaleX === 1 && scaleY === 1) {
+      ctx.drawImage(canvasFor(data, palette), Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+      return;
+    }
+    ctx.save();
+    ctx.translate(x + w / 2, y + h / 2);
+    if (rotation) ctx.rotate(rotation * Math.PI / 180);
+    ctx.scale((o.flipX ? -1 : 1) * scaleX, (o.flipY ? -1 : 1) * scaleY);
+    ctx.drawImage(canvasFor(data, palette), -w / 2, -h / 2, w, h);
+    ctx.restore();
   }
 
   /* ----------------------------- fondos de pantalla ----------------------------- */
@@ -510,6 +523,43 @@
     return false;
   }
 
+  /* ----------------------------- dibujo de fondo ----------------------------- */
+  const bgPixelCache = new Map();
+
+  function bgPixelInk(pixel) {
+    const data = pixel && pixel.data;
+    if (!data) return false;
+    for (let i = 0; i < data.length; i++) if (data[i] !== '0') return true;
+    return false;
+  }
+
+  function bgPixelCanvas(pixel) {
+    const w = Math.max(1, Math.round(Number(pixel.w) || 32));
+    const h = Math.max(1, Math.round(Number(pixel.h) || 18));
+    const palette = MI.normalizePalette(pixel.palette);
+    const key = w + 'x' + h + '|' + pixel.data + '|' + palette.join(',');
+    if (bgPixelCache.has(key)) return bgPixelCache.get(key);
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext('2d');
+    const img = ctx.createImageData(w, h);
+    const rgbList = rgbForPalette(palette);
+    for (let i = 0; i < w * h; i++) {
+      const idx = parseInt((pixel.data || '')[i] || '0', 16);
+      const rgb = rgbList[idx];
+      if (!rgb) continue;
+      img.data[i * 4] = rgb[0];
+      img.data[i * 4 + 1] = rgb[1];
+      img.data[i * 4 + 2] = rgb[2];
+      img.data[i * 4 + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    bgPixelCache.set(key, c);
+    if (bgPixelCache.size > 20) bgPixelCache.delete(bgPixelCache.keys().next().value);
+    return c;
+  }
+
   function paintBackground(ctx, bg, W, H) {
     const color = bg.color || '#101a36';
     const accent = bg.accent || '#4fd1ff';
@@ -526,6 +576,17 @@
         ctx.restore();
         imageDrawn = true;
       }
+    }
+
+    // El fondo dibujado píxel a píxel tiene prioridad sobre las texturas. Los
+    // píxeles transparentes dejan ver el color base.
+    if (!imageDrawn && bg.pixel && bgPixelInk(bg.pixel)) {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, W, H);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(bgPixelCanvas(bg.pixel), 0, 0, W, H);
+      ctx.imageSmoothingEnabled = false;
+      return;
     }
 
     if (!imageDrawn) {
@@ -671,7 +732,10 @@
 
   function backgroundCanvas(bg, W, H) {
     const imageKey = bg.image ? (bgImageHash(bg.image) + ':' + bg.image.length) : '';
-    const key = [W, H, bg.color, bg.pattern, bg.accent, imageKey].join('|');
+    const pixelKey = (bg.pixel && bgPixelInk(bg.pixel))
+      ? ['px', bg.pixel.w, bg.pixel.h, bg.pixel.data, (bg.pixel.palette || []).join(',')].join(':')
+      : '';
+    const key = [W, H, bg.color, bg.pattern, bg.accent, imageKey, pixelKey].join('|');
     if (bgCache.has(key)) return bgCache.get(key);
     const c = document.createElement('canvas');
     c.width = Math.max(1, Math.round(W));
